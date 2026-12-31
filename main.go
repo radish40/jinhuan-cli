@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.15"
+const version = "0.20.16"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -529,6 +529,7 @@ func (m *model) submit() tea.Cmd {
 	}
 }
 func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
+	defer m.promptUpdate()
 	switch v := raw.(type) {
 	case gifReady:
 		m.gifLoading--
@@ -577,27 +578,23 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		m.readChat(v)
 		return m, nil
 	case releaseCheck:
-		if v.source != nil && v.source != route(m.ctx) {
+		if m.downloading || m.staged != nil || m.installed || v.source != nil && v.source != route(m.ctx) {
 			return m, nil
 		}
 		m.checking = false
 		m.release = v.release
 		m.updateError = v.err
-		if m.autoInstall && m.release != nil {
+		if m.autoDownload && m.release != nil {
 			return m, m.downloadUpdate()
 		}
 		m.refreshUpdatePanel()
 		return m, nil
 	case upgradeProgress:
-		if m.installing {
+		if m.downloading {
 			m.progress = int(v)
 		}
 	case updateDownload:
-		m.finishUpdate(v)
-		if m.installed {
-			m.switchWanted = true
-			return m, m.trySwitch()
-		}
+		m.finishDownload(v)
 	case swapTick:
 		return m, m.trySwitch()
 	case swapResult:
@@ -1565,7 +1562,7 @@ func run() error {
 		m.cell, m.terminalDark = detectTerminal()
 		m.graphicsHint = needsGraphicsHint(m.cell, os.Getenv("JINHUAN_GRAPHICS"))
 	}
-	m.autoInstall = autoEnabled()
+	m.autoDownload = autoEnabled()
 	m.applyTheme()
 	program := tea.NewProgram(m, tea.WithoutSignalHandler(), tea.WithContext(ctx), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(&terminalOutput{File: os.Stdout}), tea.WithFilter(validWindow))
 	m.sendUI = program.Send

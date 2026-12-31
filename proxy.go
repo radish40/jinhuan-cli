@@ -229,7 +229,7 @@ func (m *model) proxyMenu() tea.Cmd {
 	return nil
 }
 func (m *model) applyProxy(value string) tea.Cmd {
-	if m.installing {
+	if m.downloading {
 		return m.report(errors.New("请等待更新下载完成"))
 	}
 	if m.memoryOnly && m.s != nil {
@@ -245,7 +245,10 @@ func (m *model) applyProxy(value string) tea.Cmd {
 	m.ctx = networkContext(m.ctx, value)
 	m.checking = false
 	m.status = ""
-	m.release, m.updateError = nil, nil
+	if m.staged == nil {
+		m.release, m.updateError = nil, nil
+		m.installFailed = false
+	}
 	if m.page.field != nil {
 		m.backPanel()
 	}

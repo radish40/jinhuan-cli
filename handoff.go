@@ -359,11 +359,14 @@ type swapResult struct {
 }
 type swapTick struct{}
 
+func (m *model) busyForSwitch() bool {
+	return m.announcement || m.mode != "start" && m.mode != "chat" && m.mode != "demo" || m.sending || m.pasting || m.pending || m.help || m.dragging || m.hidden || m.zoom || m.menu || m.mention || m.siteView != nil || m.slash != nil || m.player != nil || m.page != nil && m.page != m.checkPanel
+}
 func (m *model) trySwitch() tea.Cmd {
 	if !m.installed || !m.switchWanted || m.switching {
 		return nil
 	}
-	if m.announcement || m.mode != "start" && m.mode != "chat" && m.mode != "demo" || m.sending || m.pasting || m.pending || m.help || m.dragging || m.hidden || m.zoom || m.menu || m.mention || m.siteView != nil || m.slash != nil || m.player != nil || m.page != nil && m.page != m.checkPanel {
+	if m.busyForSwitch() {
 		return tea.Tick(time.Second, func(time.Time) tea.Msg { return swapTick{} })
 	}
 	m.switching, m.progress = true, 92
@@ -404,7 +407,7 @@ func (m *model) upgradeView() string {
 	case m.switching:
 		label = "正在恢复登录与会话"
 	case m.progress >= 88:
-		label = "正在校验并安装"
+		label = "正在校验更新包"
 	}
 	row := func(s string) string { return x + line("│ ") + fit(s, w-4) + line(" │") }
 	lines = append(lines, x+line("╭"+strings.Repeat("─", w-2)+"╮"), row(mint("在线更新  "+m.targetTag())), row(""), row(sky(strings.Repeat("█", fill))+muted(strings.Repeat("░", bar-fill))+fmt.Sprintf(" %3d%%", m.progress)), row(label), x+line("╰"+strings.Repeat("─", w-2)+"╯"))

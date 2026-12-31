@@ -29,6 +29,16 @@ func (m *model) welcome() string {
 	lines := make([]string, max(0, (m.h-15)/2))
 	start := strings.Repeat(" ", max(2, (m.w-54)/2))
 	lines = append(lines, start+mint("尽欢")+"  "+light("JINHUAN")+"   "+muted("terminal  /  v"+version))
+	if m.mode == "start" && m.release != nil {
+		label := "[更新 " + m.release.Tag + "]"
+		if m.downloading {
+			label = "[下载中 " + m.release.Tag + "]"
+		}
+		y := len(lines) - 1
+		x := m.w - 1 - ansi.StringWidth(label)
+		lines[y] = between(start+mint("尽欢")+"  v"+version, sky(label), m.w-1)
+		m.targets = append(m.targets, region{image.Rect(x, y, m.w-1, y+1), target{action: "4"}})
+	}
 	if m.graphicsHint {
 		lines = append(lines, start+gold("未检测到 Sixel，无法内嵌高清图片"), start+light(graphicsAdvice), "")
 	} else {
@@ -66,11 +76,9 @@ func (m *model) welcome() string {
 	} else {
 		lines = append(lines, start+active(" 1 ")+"  登录名和密码    "+muted(m.site), "", start+sky(" 2 ")+"  离线体验    "+muted("预览界面和图片，不会向群里发送消息"), "", start+sky(" 3 ")+"  独立网页登录    "+muted("使用 Edge 或 Chrome"), "", start)
 		update := "4 更新"
-		if m.release != nil {
-			update = "4 " + m.release.Tag
-		}
-		if m.installing {
-			update = "4 更新中"
+
+		if m.downloading {
+			update = "4 下载中"
 		}
 		if m.installed {
 			update = "4 切换新版"
@@ -91,7 +99,7 @@ func (m *model) welcome() string {
 			switch {
 			case m.installed:
 				update = "4 切换"
-			case m.installing:
+			case m.downloading:
 				update = "4 下载"
 			default:
 				if !m.installFailed {
@@ -603,7 +611,7 @@ func (m *model) View() string {
 		m.hits = nil
 		return screen([]string{"请放大终端窗口（至少 38 × 10）"}, w, h)
 	}
-	if m.switching || (m.installing && m.checkPanel != nil && m.page == m.checkPanel) {
+	if m.switching || (m.downloading && m.checkPanel != nil && m.page == m.checkPanel) {
 		return m.upgradeView()
 	}
 	if m.announcement {
@@ -784,21 +792,25 @@ func (m *model) header() string {
 		} else if m.installFailed {
 			buttons = append(buttons, button{"更新失败·查看", "updateClient"})
 		} else if m.release != nil {
-			label := "更新"
-			if m.installing {
-				label = "更新中"
+			label := "更新 " + m.release.Tag
+			if m.downloading {
+				label = "下载中 " + m.release.Tag
 			}
 			buttons = append(buttons, button{label, "updateClient"})
 		}
 		buttons = append(buttons, button{"退出", "quit"})
 		for i := len(buttons) - 1; i >= 0; i-- {
 			item := buttons[i]
-			if item.action == "updateClient" && (m.w < 54 || m.dm != nil && m.w < 64) {
-				continue
+			if item.action == "updateClient" && m.downloading && m.w < 54 {
+				item.label = "下载中"
 			}
 			label := "[" + item.label + "]"
 			if m.w < 46 {
 				switch item.action {
+				case "updateClient":
+					if m.staged != nil {
+						label = "更新" + m.release.Tag + " "
+					}
 				case "dmInbox":
 					label = "私信 "
 					if _, n := m.dmUnread(); n > 0 {

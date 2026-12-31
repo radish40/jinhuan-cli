@@ -51,19 +51,23 @@ func TestMaintenanceButtons(t *testing.T) {
 			t.Fatal("clear cancelled")
 		}
 	}
+	m.autoDownload = autoEnabled()
+	if !m.autoDownload {
+		t.Fatal("background downloads disabled by default")
+	}
 	m.checking = true
 	m.View()
 	clickAt(m, findButton(t, m, "4", 0, 0))
 	m.Update(releaseCheck{})
-	choose(t, m, "开启自动安装")
-	choose(t, m, "确认")
-	if !autoEnabled() {
-		t.Fatal("update choice not saved")
-	}
-	choose(t, m, "关闭自动安装")
+	choose(t, m, "关闭自动下载")
 	choose(t, m, "确认")
 	if autoEnabled() {
 		t.Fatal("disable updates")
+	}
+	choose(t, m, "开启自动下载")
+	choose(t, m, "确认")
+	if !autoEnabled() {
+		t.Fatal("update choice not saved")
 	}
 	m.page = nil
 	m.demo()
@@ -175,7 +179,7 @@ func TestStickerPersistenceAndCleanup(t *testing.T) {
 		t.Fatal(e)
 	}
 	entries, e := os.ReadDir(root)
-	if e != nil || len(entries) != 1 || entries[0].Name() != "notes.txt" || autoEnabled() {
+	if e != nil || len(entries) != 1 || entries[0].Name() != "notes.txt" || !autoEnabled() {
 		t.Fatal(entries, e)
 	}
 	t.Log("warm catalog, platform stickers and saved thumbnail made zero HTTP requests")

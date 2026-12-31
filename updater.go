@@ -55,13 +55,15 @@ type maintenance struct {
 	next                                         *successor
 	announcement                                 bool
 	noticeIndex                                  int
-	autoInstall, installing                      bool
+	autoDownload, downloading                    bool
 	updateError                                  error
 	installedTag                                 string
 	installFailed                                bool
 	release                                      *releaseInfo
 	memoryOnly, clearOnExit, installed, checking bool
 	checkPanel                                   *panel
+	staged                                       *updateDownload
+	promptPending                                bool
 }
 
 func binaryName() string {
@@ -204,7 +206,18 @@ func (r *releaseInfo) downloadProgress(parent context.Context, current string, s
 		}))
 	}
 	data, e := io.ReadAll(io.LimitReader(reader, a.Size+1))
+	if e == nil {
+		sum := sha256.Sum256(data)
+		e = a.verify(int64(len(data)), sum[:])
+	}
 	return updateDownload{a, data, e}
+}
+
+func (a releaseAsset) verify(n int64, digest []byte) error {
+	if n != a.Size || "sha256:"+hex.EncodeToString(digest) != a.Digest {
+		return errors.New("更新包校验失败，已保留原版本")
+	}
+	return nil
 }
 
 type progressWriter func([]byte) (int, error)
@@ -228,8 +241,8 @@ func replaceBinary(path string, body io.Reader, a releaseAsset) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if n != a.Size || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != a.Digest {
-		return errors.New("更新包校验失败，已保留原版本")
+	if e = a.verify(n, hash.Sum(nil)); e != nil {
+		return e
 	}
 	if e = os.Chmod(f.Name(), 0755); e != nil {
 		return e
@@ -301,35 +314,38 @@ func autoEnabled() bool {
 		return false
 	}
 	b, e := readRecord(path, 64)
-	return e == nil && string(b) == "enabled"
+	return errors.Is(e, os.ErrNotExist) || e == nil && string(b) == "enabled"
 }
 func setAuto(on bool) error {
 	path, e := autoFile()
 	if e != nil {
 		return e
 	}
-	if !on {
-		if e := realDir(filepath.Dir(path)); e != nil {
-			return e
-		}
-		return os.Remove(path)
-	}
-	if e = privateDir(filepath.Dir(path)); e != nil {
+	dir := filepath.Dir(path)
+	if e = privateDir(dir); e != nil {
 		return e
 	}
-	f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, e := os.CreateTemp(dir, ".automatic-updates-*")
 	if e != nil {
 		return e
 	}
-	_, e = f.WriteString("enabled")
-	return errors.Join(e, f.Close())
+	defer os.Remove(f.Name())
+	value := "disabled"
+	if on {
+		value = "enabled"
+	}
+	_, e = f.WriteString(value)
+	if e = errors.Join(e, f.Close()); e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), path)
 }
 func (m *model) checkUpdates() tea.Cmd {
 	if route(m.ctx).value == blockedMode {
 		m.updateError = errProxyLocked
 		return nil
 	}
-	if m.checking || m.installing || m.installed {
+	if m.checking || m.downloading || m.installed || m.staged != nil {
 		return nil
 	}
 	m.installFailed = false
@@ -339,11 +355,10 @@ func (m *model) checkUpdates() tea.Cmd {
 	return func() tea.Msg { result := checkRelease(ctx, version); result.source = route(ctx); return result }
 }
 func (m *model) downloadUpdate() tea.Cmd {
-	if m.installing || m.release == nil || m.installed {
+	if m.downloading || m.release == nil || m.installed || m.staged != nil {
 		return nil
 	}
-	m.status = ""
-	m.installing = true
+	m.downloading = true
 	m.updateError = nil
 	m.installFailed = false
 	m.progress = 0
@@ -351,18 +366,48 @@ func (m *model) downloadUpdate() tea.Cmd {
 	m.refreshUpdatePanel()
 	return func() tea.Msg { return r.downloadProgress(ctx, version, send) }
 }
-func (m *model) finishUpdate(v updateDownload) {
-	if !m.installing {
+func (m *model) finishDownload(v updateDownload) {
+	if !m.downloading {
 		return
 	}
-	path, err := executablePath()
-	if v.err == nil {
-		v.err = err
+	m.downloading = false
+	if v.err != nil {
+		m.installFailed = true
+		m.updateError = v.err
+		m.refreshUpdatePanel()
+		return
 	}
+	m.staged = &v
+	m.promptPending = true
+	m.refreshUpdatePanel()
+}
+
+func (m *model) promptUpdate() {
+	if !m.promptPending || m.staged == nil {
+		return
+	}
+	if m.page == nil && !m.typing && m.selection == nil && m.down.action == "" && m.escAt.IsZero() && !m.busyForSwitch() && m.w >= 38 && m.h >= 10 {
+		m.updatesMenu()
+	}
+}
+
+func (m *model) installStaged() tea.Cmd {
+	if m.staged == nil {
+		return nil
+	}
+	v := *m.staged
+	m.staged = nil
+	path, err := executablePath()
+	v.err = err
 	m.installAt(path, v)
+	if !m.installed {
+		return nil
+	}
+	m.switchWanted = true
+	return m.trySwitch()
 }
 func (m *model) installAt(path string, v updateDownload) {
-	m.installing = false
+	m.downloading = false
 	m.updateError = v.err
 	if v.err == nil {
 		e := replaceBinary(path, bytes.NewReader(v.data), v.asset)
@@ -403,10 +448,12 @@ func (m *model) refreshUpdatePanel() {
 	}
 	p.rows = nil
 	p.info = ""
-	p.pick = 0
+	p.pick, p.top = 0, 0
+	p.title = "客户端更新 · v" + version
+	p.compact = false
 	showNotes := func() tea.Cmd { m.showText("更新公告 · v"+version, m.announcementText()); return nil }
-	if m.installing || m.checking {
-		if m.installing {
+	if m.downloading || m.checking {
+		if m.downloading {
 			p.info = "正在下载并校验，可返回聊天"
 		} else {
 			p.info = "正在检查 GitHub…"
@@ -434,37 +481,43 @@ func (m *model) refreshUpdatePanel() {
 		}
 		p.add("切换至 "+m.installedTag, func() tea.Cmd { m.switchWanted = true; return m.trySwitch() })
 		p.add("返回", m.backPanel)
+	case m.staged != nil:
+		if m.page == p {
+			m.promptPending = false
+		}
+		p.title = "新版已就绪 · " + m.release.Tag
+		p.compact = true
+		p.info = "已下载并校验 · 当前 v" + version
+		p.add("稍后更新", m.backPanel)
+		p.add("立即更新至 "+m.release.Tag, m.installStaged)
 	case m.release != nil:
-		p.add("下载并安装 "+m.release.Tag, func() tea.Cmd {
-			return m.confirm("安装 "+m.release.Tag+"？校验后在当前窗口切换", func() tea.Cmd {
-				m.page = p
-				return m.downloadUpdate()
-			})
-		})
+		p.add("下载并校验 "+m.release.Tag, m.downloadUpdate)
 	case m.updateError == nil:
 		p.add("已是最新稳定版", nil)
 	}
-	if !m.installed {
+	if !m.installed && m.staged == nil {
 		p.add("重新检查", func() tea.Cmd { cmd := m.checkUpdates(); m.refreshUpdatePanel(); return cmd })
 	}
 	p.add("查看本版更新公告", showNotes)
-	label := "开启自动安装"
-	if m.autoInstall {
-		label = "关闭自动安装"
+	label := "开启自动下载"
+	if m.autoDownload {
+		label = "关闭自动下载"
 	}
 	p.add(label, func() tea.Cmd {
 		return m.confirm(label+"？", func() tea.Cmd {
-			if e := setAuto(!m.autoInstall); e != nil {
+			if e := setAuto(!m.autoDownload); e != nil {
 				return m.report(e)
 			}
-			m.autoInstall = !m.autoInstall
+			m.autoDownload = !m.autoDownload
 			m.page = p
-			if m.autoInstall && m.release != nil {
+			if m.autoDownload && m.release != nil && m.staged == nil {
 				return m.downloadUpdate()
 			}
 			m.refreshUpdatePanel()
 			return nil
 		})
 	})
-	m.detailRows(p, "GitHub · "+project+"\n启动时检查稳定版，开启自动安装后下载并校验 SHA-256，在当前终端自动切换。")
+	if m.staged == nil {
+		m.detailRows(p, "GitHub · "+project+"\n启动时检查稳定版。下载并校验后，确认才会安装并切换。")
+	}
 }
