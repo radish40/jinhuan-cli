@@ -13,14 +13,18 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"在线更新保留登录、位置和草稿",
-	"接管失败自动返回新版登录页",
-	"跨版本升级可翻阅各版更新内容",
-	"登录页按 Tab 可选记住账号密码",
+	"消息下直接显示表情和回应者昵称",
+	"短句回应优先显示昵称",
+	"修复输入框聚焦时出现的颜色代码",
 }
 
-// Newest first. Keep prior notes in the executable for offline upgrades.
 var releaseHistory = [][]string{
+	{"v0.20.0",
+		"在线更新保留登录、位置和草稿",
+		"接管失败自动返回新版登录页",
+		"跨版本升级可翻阅各版更新内容",
+		"登录页按 Tab 可选记住账号密码",
+	},
 	{"v0.19.1",
 		"多行粘贴和编辑保留换行与空行",
 		"Ctrl+J 换行，Enter 发送",

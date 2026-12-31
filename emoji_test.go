@@ -51,15 +51,23 @@ func checkEmoji(t *testing.T, a, b *model) {
 	check := func(m *model, n int, mine bool) {
 		t.Helper()
 		got := m.room().messages[m.room().current()]
-		if len(got.Reactions) != 1 || got.Reactions[0] != (reaction{"😂", n, mine}) {
+		if len(got.Reactions) != 1 || got.Reactions[0].Emoji != "😂" || got.Reactions[0].Count != n || got.Reactions[0].Mine != mine {
 			t.Fatal(got.Reactions, m.status)
 		}
 	}
 	check(b, 1, true)
 	clickMessage(t, a, "rx:😂", msg.ID)
 	check(a, 2, true)
-	clickMessage(t, a, "responders", msg.ID)
-	panelContains(t, a, "fixture-702", "fixture-703")
+	frame := a.View()
+	rx := a.room().messages[a.room().current()].Reactions[0]
+	if len(rx.Who) != 2 {
+		t.Fatal("expected two inline names", rx)
+	}
+	for _, u := range []user{a.s.self, b.s.self} {
+		if u.label() == "" || !strings.Contains(frame, u.label()) || strings.Contains(frame, "谁回应了") {
+			t.Fatal(frame)
+		}
+	}
 	clickMessage(t, a, "rx:😂", msg.ID)
 	check(a, 1, false)
 	clickMessage(t, b, "menu", msg.ID)
@@ -106,7 +114,7 @@ func TestEmojiTargets(t *testing.T) {
 	m.h = 22
 	msg := message{ID: 333, Body: "hello"}
 	for _, k := range strings.Fields("🔥 😂 🤔 👍 👏 😆 😍 👀") {
-		msg.Reactions = append(msg.Reactions, reaction{k, 1, false})
+		msg.Reactions = append(msg.Reactions, reaction{Emoji: k, Count: 1})
 	}
 	m.room().messages = []message{msg}
 	m.View()
@@ -126,7 +134,7 @@ func TestEmojiTargets(t *testing.T) {
 		t.Fatal("lost peer")
 	}
 	m.View()
-	clickAt(m, p)
+	clickAt(m, findButton(t, m, "rx:😅", 333, 0))
 	if m.room().messages[0].Reactions[7].Count != 1 {
 		t.Fatal("cancel removed peer")
 	}

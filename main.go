@@ -17,7 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.0"
+const version = "0.20.1"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -40,7 +40,7 @@ type room struct {
 }
 type model struct {
 	loginPrefs
-	linkJobs int
+	linkJobs, reactionJobs int
 	dmState
 	bridge            *chatBridge
 	sendUI            func(tea.Msg)
@@ -300,7 +300,7 @@ func (m *model) images() tea.Cmd {
 			}
 		}
 	}
-	cmds := []tea.Cmd{preview}
+	cmds := []tea.Cmd{preview, m.loadResponders()}
 	for i, u := range urls {
 		if m.active >= 3 || i >= urgent && m.active >= 2 {
 			break
@@ -512,7 +512,7 @@ func (m *model) submit() tea.Cmd {
 func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
 	if m.switching {
 		switch raw.(type) {
-		case swapResult, tea.WindowSizeMsg:
+		case swapResult, tea.WindowSizeMsg, *reactionResult:
 		default:
 			return m, nil
 		}
@@ -803,6 +803,8 @@ func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastRead = time.Time{}
 		}
 		return m, tea.Batch(m.images(), m.prefetchHistory())
+	case *reactionResult:
+		return m, m.applyResponders(v)
 	case linkResult:
 		m.linkJobs--
 		if v.serial == m.serial && m.dm == nil && !m.book.NoLinks {

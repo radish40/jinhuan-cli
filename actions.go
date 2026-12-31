@@ -5,7 +5,7 @@ import (
 	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
 	"slices"
-	"strconv"
+
 	"strings"
 	"time"
 )
@@ -87,8 +87,7 @@ func (m *model) messageMenu(msg message, index int) tea.Cmd {
 		if strings.Contains(msg.Body, "@") && m.s != nil {
 			p.add("@ 已读情况", func() tea.Cmd { return m.readers(msg.ID) })
 		}
-		p.add("谁回应了", func() tea.Cmd { return m.related(msg, "reactions") })
-		p.add("查看回复", func() tea.Cmd { return m.related(msg, "replies") })
+		p.add("查看回复", func() tea.Cmd { return m.showReplies(msg.ID, false) })
 		if msg.Reply != nil && msg.Reply.ID > 0 {
 			p.add("跳到原消息", func() tea.Cmd { return m.jump(msg.Reply.ID) })
 		}
@@ -182,7 +181,8 @@ func (m *model) mutate(msg message, op, value string) tea.Cmd {
 		if op == "reactions" && slices.ContainsFunc(out.Message.Reactions, func(r reaction) bool { return r.Emoji == value && r.Mine }) {
 			m.usedEmoji(value)
 		}
-		return m.finish("已更新")
+		m.finish("已更新")
+		return m.loadResponders()
 	}
 	if m.dm != nil {
 		if !msg.Mine || op != "edit" && op != "delete" {
@@ -200,13 +200,15 @@ func (m *model) mutate(msg message, op, value string) tea.Cmd {
 	case "reactions":
 		i := slices.IndexFunc(msg.Reactions, func(r reaction) bool { return r.Emoji == value })
 		if i < 0 {
-			msg.Reactions = append(msg.Reactions, reaction{value, 1, true})
+			msg.Reactions = append(msg.Reactions, reaction{Emoji: value, Count: 1, Mine: true, Who: []user{{Username: "me", Name: "晴川"}}})
 		} else {
 			r := &msg.Reactions[i]
 			if r.Mine {
 				r.Count--
+				r.Who = slices.DeleteFunc(r.Who, func(u user) bool { return u.Username == "me" })
 			} else {
 				r.Count++
+				r.Who = append(r.Who, user{Username: "me", Name: "晴川"})
 			}
 			r.Mine = !r.Mine
 			if r.Count == 0 {
@@ -216,63 +218,44 @@ func (m *model) mutate(msg message, op, value string) tea.Cmd {
 	case "boosts":
 		msg.Boosts = slices.DeleteFunc(msg.Boosts, func(b boost) bool { return b.Mine })
 		if value != "" {
-			msg.Boosts = append(msg.Boosts, boost{"晴川", value, true})
+			msg.Boosts = append(msg.Boosts, boost{Name: "晴川", Text: value, Mine: true})
 		}
 	}
 	out.Message = msg
 	return apply()
 }
-func (m *model) related(msg message, kind string) tea.Cmd {
-	return m.relatedItems(msg, kind, false)
-}
-func (m *model) relatedItems(msg message, kind string, quick bool) tea.Cmd {
+func (m *model) showReplies(id int, quick bool) tea.Cmd {
 	type entry struct {
-		ID                          int
-		At                          int64
-		Image                       bool
-		Name, Username, Emoji, Text string
+		ID                   int
+		At                   int64
+		Image                bool
+		Name, Username, Text string
 	}
 	var out struct{ Items []entry }
 	apply := func() tea.Cmd {
-		if kind == "replies" && quick && len(out.Items) == 1 {
+		if quick && len(out.Items) == 1 {
 			return m.jump(out.Items[0].ID)
 		}
-		p := m.show("消息 #" + strconv.Itoa(msg.ID))
-		if kind == "replies" {
-			p.title = fmt.Sprintf("%d 条回复 · 选择跳转", len(out.Items))
-		}
+		p := m.show(fmt.Sprintf("%d 条回复 · 选择跳转", len(out.Items)))
 		for _, x := range out.Items {
-			name := x.Name
-			if name == "" {
-				name = x.Username
+			name := user{Name: x.Name, Username: x.Username}.label()
+			if x.At > 0 {
+				name += "  " + messageTime(time.Unix(x.At, 0), time.Now())
 			}
-			if kind == "replies" {
-				if x.At > 0 {
-					name += "  " + messageTime(time.Unix(x.At, 0), time.Now())
-				}
-				if x.Text == "" && x.Image {
-					x.Text = "[图片]"
-				}
-				p.add(name+"  "+x.Text, func() tea.Cmd { return m.jump(x.ID) })
-			} else {
-				p.add(m.reactionLabel(x.Emoji)+"  "+name, nil)
+			if x.Text == "" && x.Image {
+				x.Text = "[图片]"
 			}
+			p.add(name+"  "+x.Text, func() tea.Cmd { return m.jump(x.ID) })
 		}
 		return nil
 	}
 	if m.s == nil {
-		if kind == "reactions" {
-			for _, r := range msg.Reactions {
-				out.Items = append(out.Items, entry{Name: "晴川", Emoji: r.Emoji})
-			}
-		} else {
-			for _, x := range m.room().messages {
-				if !x.Deleted && x.Reply != nil && x.Reply.ID == msg.ID {
-					out.Items = append(out.Items, entry{Name: x.User.label(), ID: x.ID, Text: x.Body})
-				}
+		for _, x := range m.room().messages {
+			if !x.Deleted && x.Reply != nil && x.Reply.ID == id {
+				out.Items = append(out.Items, entry{Name: x.User.label(), ID: x.ID, Text: x.Body})
 			}
 		}
 		return apply()
 	}
-	return m.request("GET", msgPath(msg.ID)+"/"+kind, nil, &out, apply)
+	return m.request("GET", msgPath(id)+"/replies", nil, &out, apply)
 }

@@ -48,16 +48,18 @@ func (u user) label() string {
 }
 
 type reaction struct {
+	Who   []user
 	Emoji string
 	Count int
 	Mine  bool
 }
 type boost struct {
-	Username, Text string
-	Mine           bool
+	Name, Username, Text string
+	Mine                 bool
 }
 type message struct {
 	links        []linkCard
+	rxLookup     *reactionResult
 	Exile        *exileVote
 	ViewOnly     bool `json:"autumn_view_only"`
 	BotSpace     bool `json:"bot_space"`

@@ -114,6 +114,18 @@ func (f messageInput) window(width, height int) ([]draftRow, int) {
 	return rows[first:min(first+height, len(rows))], current - first
 }
 
+// The upstream placeholder renderer indexes runes by display width. For
+// wide characters this inserts NUL padding into terminal colour sequences.
+func (f messageInput) View() string {
+	if f.Model.Value() != "" || f.Placeholder == "" {
+		return f.Model.View()
+	}
+	g := uniseg.NewGraphemes(f.Placeholder)
+	g.Next()
+	_, end := g.Positions()
+	return f.Prompt + draftCursor(g.Str()) + muted(f.Placeholder[end:])
+}
+
 var draftCursor = lipgloss.NewStyle().Reverse(true).Render
 
 func (m *model) draftRows() []string {

@@ -220,9 +220,7 @@ func TestLocalMenus(t *testing.T) {
 	if len(r.messages[0].Reactions) == 0 || len(r.messages[0].Boosts) == 0 || r.messages[0].Body != "更新菜单测试" {
 		t.Fatal(r.messages[0])
 	}
-	for _, kind := range []string{"reactions", "replies"} {
-		runCmd(t, m, m.related(msg, kind))
-	}
+	runCmd(t, m, m.showReplies(msg.ID, false))
 	runCmd(t, m, m.search("更新菜单测试", false, 0))
 	choose(t, m, fmt.Sprintf("#%d ", msg.ID))
 	for _, label := range []string{"群文件", "群成员", "红包记录", "@我和回复我", "图片记录", "群设置", "水群榜", "群活动"} {

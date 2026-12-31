@@ -176,6 +176,9 @@ func (m *model) packLoaded(v packReady) tea.Cmd {
 
 func (m *model) reactionLabel(k string) string {
 	if platformKey.MatchString(k) {
+		if strings.HasSuffix(k, ":blush") {
+			return "脸红"
+		}
 		return m.packLabel(k)
 	}
 	return k

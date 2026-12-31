@@ -368,31 +368,9 @@ func (m *model) messageLines(msg message, w, h int, selected bool) ([]string, ma
 	if len(msg.links) > 0 {
 		lines = m.showLinks(msg, w, h, lines, links)
 	}
-	if len(msg.Reactions) > 0 {
-		row := body
-		chip := func(label, action string) {
-			label = ansi.Truncate(simple(label), max(1, w-7), "…")
-			x := ansi.StringWidth(row)
-			if x+ansi.StringWidth(label) > w-2 {
-				lines = append(lines, row)
-				row = body
-				x = 5
-			}
-			links[len(lines)] = append(links[len(lines)], region{image.Rect(x, 0, x+ansi.StringWidth(label), 1), target{msg.ID, 0, action}})
-			row += gold(label) + " "
-		}
-		for _, rx := range msg.Reactions {
-			mark := ""
-			if rx.Mine {
-				mark = "✓ "
-			}
-			chip(fmt.Sprintf("[%s%s %d]", mark, m.reactionLabel(rx.Emoji), rx.Count), "rx:"+rx.Emoji)
-		}
-		chip("[谁回应了]", "responders")
-		lines = append(lines, row)
-	}
+	lines = m.reactionRows(msg, w, lines, links)
 	for _, b := range msg.Boosts {
-		text := simple(b.Username + " · " + b.Text)
+		text := simple(user{Name: b.Name, Username: b.Username}.label() + " · " + b.Text)
 		if b.Mine {
 			text = "[编辑] " + text
 		}

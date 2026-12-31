@@ -278,16 +278,13 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 				}
 				return nil
 			}
-			if strings.HasPrefix(clicked.action, "rx:") || clicked.action == "boost" || clicked.action == "responders" {
+			if strings.HasPrefix(clicked.action, "rx:") || clicked.action == "boost" {
 				for _, msg := range m.room().messages {
 					if msg.ID != clicked.id || msg.Deleted {
 						continue
 					}
-					switch clicked.action {
-					case "boost":
+					if clicked.action == "boost" {
 						return m.shortReply(msg)
-					case "responders":
-						return m.related(msg, "reactions")
 					}
 					for _, r := range msg.Reactions {
 						if "rx:"+r.Emoji == clicked.action {
@@ -325,7 +322,7 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 			case "jump":
 				return m.jump(clicked.id)
 			case "replies":
-				return m.relatedItems(message{ID: clicked.id}, "replies", true)
+				return m.showReplies(clicked.id, true)
 			case "alert":
 				return m.nextAlert(clicked.id)
 			case "draftMenu":
