@@ -16,7 +16,7 @@ type reading struct {
 	NoLinks                                bool
 	VideoPercent                           int `json:",omitempty"`
 	OwnLeft, ClassicColors                 bool
-	ShareSource                            bool `json:",omitempty"`
+	HideSource                             bool `json:",omitempty"`
 	MyRainbow                              bool `json:",omitempty"`
 	HidePeerRainbow                        bool `json:",omitempty"`
 	NoRainbow                              bool `json:",omitempty"`

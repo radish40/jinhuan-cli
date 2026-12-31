@@ -13,12 +13,18 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"寄存柜图片随消息自动显示",
-	"视频显示封面，点击原位播放",
-	"文档限高预览，点正文翻页阅读",
-	"新增年度报告等站内页面预览",
+	"升级后默认公开群消息发送来源",
+	"普通群新消息附带 (Love from CLI)",
+	"输入 /theme 可关闭公开来源",
+	"彩虹昵称开关保持原设置",
 }
 var releaseHistory = [][]string{
+	{"v0.20.13",
+		"寄存柜图片随消息自动显示",
+		"视频显示封面，点击原位播放",
+		"文档限高预览，点正文翻页阅读",
+		"新增年度报告等站内页面预览",
+	},
 	{"v0.20.12",
 		"预加载所有表情包和收藏缩略图",
 		"优先缓存正在浏览的表情分类",

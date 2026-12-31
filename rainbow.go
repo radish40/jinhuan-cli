@@ -76,7 +76,7 @@ func (m *model) animateInput() bool {
 }
 func (m *model) syncChatPresentation() {
 	if m.s != nil {
-		m.s.publishSource.Store(m.book.ShareSource)
+		m.s.hideSource.Store(m.book.HideSource)
 		m.s.publishRainbow.Store(m.book.MyRainbow)
 	}
 }

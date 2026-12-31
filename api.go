@@ -133,7 +133,7 @@ var errAccess = errors.New("群聊访问权限已变化，请切换群聊")
 var errLogin = errors.New("登录已失效，请重新登录")
 
 type session struct {
-	publishSource  atomic.Bool
+	hideSource     atomic.Bool
 	publishRainbow atomic.Bool
 	stickerLoads   singleflight.Group
 	loginWarning   string
@@ -277,7 +277,7 @@ func (s *session) postFile(g int, body string, reply int, file []byte, name stri
 func (s *session) sendPayload(g int, data dict) (message, error) {
 	// Keep presentation separate from the text, attachments and command ID.
 	if g != 1 {
-		if s.publishSource.Load() {
+		if !s.hideSource.Load() {
 			data["client_source"] = "cli"
 		}
 		if s.publishRainbow.Load() {

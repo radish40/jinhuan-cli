@@ -157,9 +157,42 @@ func TestRainbowFrameMatchesFullView(t *testing.T) {
 	}
 }
 
+func TestDefaultSourcePreference(t *testing.T) {
+	testLocalDir(t)
+	fresh := func(account string) *model {
+		m := newModel(context.Background(), defaultSite, "demo")
+		m.s = &session{account: account}
+		m.openPositions()
+		return m
+	}
+	m := fresh("one")
+	if m.s.hideSource.Load() || m.s.publishRainbow.Load() {
+		t.Fatal("unexpected initial settings")
+	}
+	m.themeMenu()
+	choose(t, m, "公开来源 (Love from CLI) · 开")
+	if !m.s.hideSource.Load() || !fresh("one").s.hideSource.Load() || fresh("two").s.hideSource.Load() {
+		t.Fatal("setting should persist per account")
+	}
+	m = fresh("one")
+	m.themeMenu()
+	choose(t, m, "公开来源 (Love from CLI) · 关")
+	if fresh("one").s.hideSource.Load() {
+		t.Fatal("source not re-enabled")
+	}
+}
+
 func TestLocalRainbowDelivery(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	a, b := localParticipant(t, "testuser"), localParticipant(t, "testpeer")
+	defaultMsg, err := a.s.post(8, "默认公开来源", 0, nil)
+	if err != nil || defaultMsg.ClientSource != "cli" || defaultMsg.CLIStyle != "" {
+		t.Fatalf("default source %q, %v", defaultMsg.ClientSource, err)
+	}
+	for _, m := range []*model{a, b} {
+		m.themeMenu()
+		choose(t, m, "公开来源 (Love from CLI) · 开")
+	}
 	a.themeMenu()
 	choose(t, a, "我的彩虹昵称 · 关")
 	msg, e := a.s.post(8, "我的新装扮", 0, nil)
@@ -243,7 +276,7 @@ func TestLocalRainbowDelivery(t *testing.T) {
 			}
 		}
 	}
-	if b.book.ShareSource || found["CLI"] != 2 || found["WEB"] != 1 || found["APP"] != 1 {
+	if !b.book.HideSource || found["CLI"] != 2 || found["WEB"] != 1 || found["APP"] != 1 {
 		t.Fatalf("peer labels: %v", found)
 	}
 

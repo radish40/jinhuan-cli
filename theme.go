@@ -127,7 +127,7 @@ func (m *model) themeMenu() tea.Cmd {
 			return m.finish(result + label)
 		})
 	}
-	toggle("公开来源 (Love from CLI)", m.book.ShareSource, func() { m.book.ShareSource = !m.book.ShareSource; m.syncChatPresentation() })
+	toggle("公开来源 (Love from CLI)", !m.book.HideSource, func() { m.book.HideSource = !m.book.HideSource; m.syncChatPresentation() })
 	toggle("我的彩虹昵称", m.book.MyRainbow, func() { m.book.MyRainbow = !m.book.MyRainbow; m.syncChatPresentation() })
 	toggle("显示他人彩虹昵称", !m.book.HidePeerRainbow, func() { m.book.HidePeerRainbow = !m.book.HidePeerRainbow })
 	toggle("输入彩虹动效", !m.book.NoRainbow, func() { m.book.NoRainbow = !m.book.NoRainbow })
