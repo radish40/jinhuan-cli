@@ -13,12 +13,17 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"表情回应显示小图和回应者昵称",
-	"表情页优先读取本机缓存",
-	"后台并发补图，显示进度和失败数",
-	"输入彩虹动效可在 /theme 关闭",
+	"昵称彩虹动效默认关闭",
+	"输入 /theme 可单独开启昵称动效",
+	"账号和时间沿用原配色",
 }
 var releaseHistory = [][]string{
+	{"v0.20.6",
+		"表情回应显示小图和回应者昵称",
+		"表情页优先读取本机缓存",
+		"后台并发补图，显示进度和失败数",
+		"输入彩虹动效可在 /theme 关闭",
+	},
 	{"v0.20.5",
 		"私信分行显示联系人、时间和摘要",
 		"标明已读、未读条数和静音状态",

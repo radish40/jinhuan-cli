@@ -16,6 +16,7 @@ type reading struct {
 	NoLinks                                bool
 	VideoPercent                           int `json:",omitempty"`
 	OwnLeft, ClassicColors                 bool
+	RainbowNames                           bool `json:",omitempty"`
 	NoRainbow                              bool `json:",omitempty"`
 	Title                                  titleSettings
 	Theme                                  string

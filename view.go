@@ -491,6 +491,11 @@ func (m *model) feedTop() int {
 	return 2
 }
 func (m *model) View() string {
+	if m.rainbow.repaint {
+		m.rainbow.repaint = false
+		return m.animateFrame()
+	}
+	m.rainbow.frame = nil
 	m.frames = nil
 	m.targets = nil
 	m.hits = nil
@@ -654,7 +659,11 @@ func (m *model) View() string {
 		lines = append(lines, m.footerHints())
 	}
 	m.paint(lines)
-	return screen(lines, w, h)
+	frame := screen(lines, w, h)
+	if m.rainbow.pending && len(lines) == h && (m.animateNames() || m.animateInput()) {
+		m.rainbow.frame = lines
+	}
+	return frame
 }
 
 func (m *model) header() string {

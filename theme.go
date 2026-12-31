@@ -73,10 +73,16 @@ func (m *model) authorLabel(name, handle string, mine, warm bool) string {
 	} else if warm {
 		style = gold
 	}
-	if handle == "" {
-		return style(name)
+	var label string
+	if m.book.RainbowNames && m.rainbowVisible() {
+		label = rainbowRow(draftRow{text: name}, -1, m.rainbow.phase)
+	} else {
+		label = style(name)
 	}
-	return style(name) + authorID(handle)
+	if handle != "" {
+		label += authorID(handle)
+	}
+	return label
 }
 
 func (m *model) themeMenu() tea.Cmd {
@@ -104,18 +110,19 @@ func (m *model) themeMenu() tea.Cmd {
 	for _, option := range []struct{ key, label string }{{"", "跟随终端"}, {"dark", "深色背景"}, {"light", "浅色背景"}} {
 		add(option.label, m.book.Theme == option.key, func() { m.book.Theme = option.key; m.applyTheme() })
 	}
-	rainbow := "输入彩虹动效 · 开"
-	if m.book.NoRainbow {
-		rainbow = "输入彩虹动效 · 关"
-	}
-	p.add(rainbow, func() tea.Cmd {
-		m.book.NoRainbow = !m.book.NoRainbow
-		m.remember()
-		if m.book.NoRainbow {
-			return m.finish("已关闭输入彩虹动效")
+	toggle := func(label string, on bool, flip func()) {
+		state, result := "关", "已开启"
+		if on {
+			state, result = "开", "已关闭"
 		}
-		return m.finish("已开启输入彩虹动效")
-	})
+		p.add(label+" · "+state, func() tea.Cmd {
+			flip()
+			m.remember()
+			return m.finish(result + label)
+		})
+	}
+	toggle("昵称彩虹动效", m.book.RainbowNames, func() { m.book.RainbowNames = !m.book.RainbowNames })
+	toggle("输入彩虹动效", !m.book.NoRainbow, func() { m.book.NoRainbow = !m.book.NoRainbow })
 	p.add(fmt.Sprintf("视频缩放 · %d%%", m.videoPercent()), m.videoMenu)
 	p.info = "位置、配色和背景可分别选择"
 	return nil

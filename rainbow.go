@@ -16,6 +16,8 @@ type rainbowTick struct{}
 type rainbowState struct {
 	pending bool
 	phase   int
+	frame   []string
+	repaint bool
 }
 
 const rainbowSteps = 84
@@ -35,23 +37,72 @@ func gradient(stops [7][3]int) [rainbowSteps]string {
 	return palette
 }
 
-func (m *model) animateInput() bool {
-	return (m.mode == "chat" || m.mode == "demo") && m.typing && !m.book.NoRainbow && !m.hidden && !m.switching && !m.announcement && !m.menu && !m.help && !m.zoom && m.page == nil && m.siteView == nil && m.slash == nil && m.w >= 38 && m.h >= 10 && m.input.Model.Value() != "" && os.Getenv("NO_COLOR") == ""
+// Rotate only our own color sequences. Never rewrap text or decode media
+// when the only change is an animation step.
+var rotateRainbow = func() *strings.Replacer {
+	var pairs []string
+	for _, palette := range []*[rainbowSteps]string{&rainbowDark, &rainbowLight} {
+		for i, code := range palette {
+			pairs = append(pairs, code, palette[(i+rainbowSteps-1)%rainbowSteps])
+		}
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
+func (m *model) animateFrame() string {
+	rows := m.rainbow.frame
+	if m.book.RainbowNames {
+		for _, t := range m.targets {
+			if t.action == "mention" {
+				y := t.Min.Y
+				rows[y] = rotateRainbow.Replace(rows[y])
+			}
+		}
+	}
+	if m.animateInput() {
+		for y := m.inputRow(); y < m.inputRow()+m.draftHeight(); y++ {
+			rows[y] = rotateRainbow.Replace(rows[y])
+		}
+	}
+	return strings.Join(rows, "\n")
 }
 
-// Only one animation timer can be outstanding. It stops as soon as the
-// draft is empty or covered, independent of the network polling interval.
+func (m *model) rainbowVisible() bool {
+	return (m.mode == "chat" || m.mode == "demo") && !m.hidden && !m.switching && !m.announcement &&
+		!m.menu && !m.help && !m.zoom && m.page == nil && m.siteView == nil && m.slash == nil &&
+		m.w >= 38 && m.h >= 10 && os.Getenv("NO_COLOR") == ""
+}
+func (m *model) animateInput() bool {
+	return m.typing && !m.book.NoRainbow && m.input.Model.Value() != "" && m.rainbowVisible()
+}
+func (m *model) animateNames() bool {
+	return m.book.RainbowNames && m.rainbowVisible() && len(m.room().messages) > 0
+}
+
+// Share a single timer between the draft and visible sender names.
 func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	if _, ok := raw.(rainbowTick); ok {
+		m.rainbow.repaint = m.rainbow.frame != nil
 		m.rainbow.pending = false
 		m.rainbow.phase = (m.rainbow.phase + 1) % rainbowSteps
 	} else {
+		// Any real event (including a resize, new message, or keystroke)
+		// invalidates the layout before the next View.
+		m.rainbow.frame = nil
+		m.rainbow.repaint = false
 		_, cmd = m.updateMessage(raw)
 	}
-	if m.sendUI != nil && !m.rainbow.pending && m.animateInput() {
+	if m.sendUI != nil && !m.rainbow.pending {
+		interval := 90 * time.Millisecond
+		if !m.animateInput() {
+			if !m.animateNames() {
+				return m, cmd
+			}
+			interval = 150 * time.Millisecond
+		}
 		m.rainbow.pending = true
-		cmd = tea.Batch(cmd, tea.Tick(90*time.Millisecond, func(time.Time) tea.Msg { return rainbowTick{} }))
+		cmd = tea.Batch(cmd, tea.Tick(interval, func(time.Time) tea.Msg { return rainbowTick{} }))
 	}
 	return m, cmd
 }
