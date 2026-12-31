@@ -109,6 +109,9 @@ func (m *model) draftMenu() tea.Cmd {
 			next = &item.next
 		}
 		*next = nil
+		if len(updated) == 1 {
+			updated[0].car = false
+		}
 		m.draftShown = nil
 		m.page = p.back
 		return m.draftMenu()
@@ -170,6 +173,43 @@ func (m *model) draftMenu() tea.Cmd {
 	}
 	p.add("继续输入", func() tea.Cmd { m.typing = true; return m.finish("") })
 	return nil
+}
+
+func (m *model) draftClickFile(index int, remove bool) tea.Cmd {
+	r := m.room()
+	if m.sending || m.pasting || r.file == nil || r.file.source != nil || index < 0 {
+		return nil
+	}
+	slot := &r.file
+	for i := 0; i < index && *slot != nil; i++ {
+		slot = &(*slot).next
+	}
+	a := *slot
+	if a == nil {
+		return nil
+	}
+	if remove {
+		*slot = a.next
+		a.next = nil
+		if m.draftShown == a {
+			m.draftShown = nil
+		}
+		if r.file != nil && r.file.next == nil {
+			r.file.car = false
+		}
+		m.status = ""
+		if r.file == nil {
+			m.status = "已移除附件"
+		}
+		return nil
+	}
+	if m.masked && m.draftShown != a {
+		m.draftShown = a
+		return nil
+	}
+	m.draftMenu()
+	m.page.pick = index
+	return m.page.rows[index].run()
 }
 func (s *session) postAttachments(g int, body string, reply int, a *attachment, bot bool) (message, error) {
 	media, e := s.uploadAttachments(a, false)

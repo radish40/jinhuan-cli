@@ -329,9 +329,8 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 				return m.nextAlert(clicked.id)
 			case "draftMenu":
 				return m.draftMenu()
-			case "draftReveal":
-				m.draftShown = m.room().file
-				return nil
+			case "draftThumb":
+				return m.draftClickFile(clicked.index, false)
 			case "latest":
 				m.status = ""
 				return m.latest()
@@ -383,6 +382,9 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 	m.dragging = false
 	m.down = target{}
 	if v.Button == tea.MouseButtonRight {
+		if hit := m.hit(v.X, v.Y); hit.action == "draftThumb" {
+			return m.draftClickFile(hit.index, true)
+		}
 		return m.openMessageAt(v)
 	}
 	if m.mention {
@@ -410,7 +412,7 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 		if v.Y == 0 {
 			return m.key(tea.KeyMsg{Type: tea.KeyTab})
 		}
-		if hit := m.hit(v.X, v.Y); hit.action == "alert" || hit.action == "showReply" || hit.action == "cancelReply" || hit.action == "emojiPicker" || hit.action == "savedEmoji" || hit.action == "stickerList" || hit.action == "latest" || hit.action == "more" || hit.action == "send" || hit.action == "draftReveal" || hit.action == "draftMenu" {
+		if hit := m.hit(v.X, v.Y); hit.action == "alert" || hit.action == "showReply" || hit.action == "cancelReply" || hit.action == "emojiPicker" || hit.action == "savedEmoji" || hit.action == "stickerList" || hit.action == "latest" || hit.action == "more" || hit.action == "send" || hit.action == "draftThumb" || hit.action == "draftMenu" {
 			m.down = hit
 			m.origin = image.Pt(v.X, v.Y)
 			return nil

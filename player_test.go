@@ -53,6 +53,154 @@ func pasteFiles(t *testing.T, m *model, names ...string) {
 		t.Fatal("path in draft")
 	}
 }
+func TestDraftThumbClicks(t *testing.T) {
+	for _, cell := range []cellSize{{}, {10, 20}} {
+		m := newModel(context.Background(), defaultSite, "demo")
+		m.w, m.h, m.cell = 98, 32, cell
+		m.input.SetValue("配文")
+		r := m.room()
+		r.beginReply(r.messages[0])
+		reply := r.reply
+		for _, data := range [][]byte{dusk, moon, morning} {
+			a, err := preparePaste(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.finishPaste(pasteResult{file: a})
+		}
+		files := r.file.items()
+		frame := m.View()
+		first := findButton(t, m, "draftThumb", 0, 0)
+		middle := findButton(t, m, "draftThumb", 0, 1)
+		last := findButton(t, m, "draftThumb", 0, 2)
+		if first.Y != middle.Y || middle.Y != last.Y || first.X >= middle.X || middle.X >= last.X {
+			t.Fatal(first, middle, last)
+		}
+		if cell.w > 0 && strings.Count(frame, "\x1bP") < 3 {
+			t.Fatal("missing Sixel thumbnails")
+		}
+		runCmd(t, m, clickAt(m, middle))
+		if m.page == nil || m.page.image != &files[1].thumb {
+			t.Fatal("wrong attachment opened")
+		}
+		m.page = nil
+		m.View()
+		remove := func(index int) {
+			m.View()
+			p := findButton(t, m, "draftThumb", 0, index)
+			for _, action := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
+				_, cmd := m.Update(tea.MouseMsg{Action: action, Button: tea.MouseButtonRight, X: p.X, Y: p.Y})
+				runCmd(t, m, cmd)
+				m.View()
+			}
+		}
+		m.sending = true
+		remove(1)
+		m.sending = false
+		if len(r.file.items()) != 3 {
+			t.Fatal("changed during send")
+		}
+		remove(1)
+		if r.file != files[0] || r.file.next != files[2] || files[2].next != nil || m.input.Value() != "配文" || !m.typing || r.reply != reply || m.page != nil {
+			t.Fatal("wrong removal or lost draft")
+		}
+		clickControl(t, m, "send", 0)
+		sent := r.messages[r.current()]
+		if len(sent.Media) != 2 || sent.Body != "配文" || sent.Reply == nil || sent.Reply.ID != reply {
+			t.Fatal(sent)
+		}
+		for i, original := range [][]byte{dusk, morning} {
+			im, _, err := decodePreview(original)
+			if err != nil || m.cache[sent.Media[i].U].img.At(0, 0) != im.At(0, 0) {
+				t.Fatal("wrong order", i)
+			}
+		}
+		m.finishPaste(pasteResult{file: files[0]})
+		m.input.SetValue("继续写")
+		remove(0)
+		if r.file != files[2] {
+			t.Fatal("first removal")
+		}
+		remove(0)
+		if r.file != nil || m.input.Value() != "继续写" {
+			t.Fatal("last removal")
+		}
+	}
+}
+
+func TestDraftThumbResize(t *testing.T) {
+	m := newModel(context.Background(), defaultSite, "demo")
+	m.room().beginReply(m.room().messages[0])
+	for range maxAttachments {
+		a, err := preparePaste(dusk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.finishPaste(pasteResult{file: a})
+	}
+	for _, cell := range []cellSize{{}, {10, 20}} {
+		m.cell = cell
+		for _, size := range [][2]int{{38, 10}, {38, 16}, {38, 32}, {54, 24}, {112, 40}} {
+			m.w, m.h = size[0], size[1]
+			for _, masked := range []bool{false, true} {
+				m.masked = masked
+				frame := m.View()
+				if strings.Count(frame, "\n") != m.h-1 || strings.Contains(frame, "\x00") {
+					t.Fatal(size)
+				}
+				for i := range maxAttachments {
+					p := findButton(t, m, "draftThumb", 0, i)
+					if p.X >= m.w-1 || p.Y >= m.inputRow()-1 || m.hit(p.X, p.Y).index != i {
+						t.Fatal(size, i, p)
+					}
+				}
+				if m.w == 38 && m.h == 32 && findButton(t, m, "draftThumb", 0, 11).Y <= findButton(t, m, "draftThumb", 0, 0).Y {
+					t.Fatal("did not wrap")
+				}
+			}
+		}
+	}
+	runCmd(t, m, clickAt(m, findButton(t, m, "draftThumb", 0, 4)))
+	if m.draftShown != m.room().file.items()[4] || m.page != nil {
+		t.Fatal("wrong reveal")
+	}
+}
+
+func TestLocalDraftRemoval(t *testing.T) {
+	a, b := localParticipant(t, "testuser"), localParticipant(t, "testpeer")
+	dir := t.TempDir()
+	var paths []string
+	for i, data := range [][]byte{dusk, moon, morning} {
+		p := filepath.Join(dir, fmt.Sprintf("图片 %d.png", i))
+		if err := os.WriteFile(p, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	a.input.SetValue("待发多图测试")
+	pasteFiles(t, a, paths...)
+	a.View()
+	p := findButton(t, a, "draftThumb", 0, 1)
+	_, cmd := a.Update(tea.MouseMsg{Button: tea.MouseButtonRight, X: p.X, Y: p.Y})
+	runCmd(t, a, cmd)
+	clickControl(t, a, "send", 0)
+	if len(a.room().messages) == 0 {
+		t.Fatal(a.status)
+	}
+	id := a.room().messages[a.room().current()].ID
+	runCmd(t, b, b.refresh(0))
+	msg, ok := b.room().replySource(id)
+	if !ok || msg.Body != "待发多图测试" || len(msg.pics()) != 2 {
+		t.Fatal(msg, b.status)
+	}
+	for i, want := range [][]byte{dusk, morning} {
+		got, err := b.s.mediaBytes(msg.pics()[i].U)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("attachment %d differs: got %d bytes, want %d, %v", i, len(got), len(want), err)
+		}
+	}
+}
+
 func TestAttachmentTray(t *testing.T) {
 	m := newModel(context.Background(), defaultSite, "demo")
 	m.w, m.h = 102, 32

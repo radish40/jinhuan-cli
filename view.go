@@ -516,6 +516,67 @@ func (m *model) feedTop() int {
 	}
 	return 2
 }
+
+// Lay out every pending attachment before measuring the remaining chat area.
+// Sixel placeholders have a different byte length from their rendered width.
+func (m *model) draftStrip(head *attachment) ([]string, []region) {
+	if head == nil || head.source != nil {
+		return nil, nil
+	}
+	files := head.items()
+	available := m.w - 4
+	limit := min(8, max(1, m.h/4))
+	if m.h < 16 {
+		limit = 1
+	}
+	cols := max(1, (available+1)/9)
+	rows := min((len(files)+cols-1)/cols, (limit+1)/2)
+	cols = (len(files) + rows - 1) / rows
+	pw, ph := m.previewBounds(m.w-4, m.h-6)
+	pw = min(pw, (available+1)/cols-1)
+	ph = min(ph, 5, (limit+1)/rows-1)
+	var out []string
+	var hits []region
+	for start := 0; start < len(files); start += cols {
+		if start > 0 {
+			out = append(out, "")
+		}
+		y := len(out)
+		x := 0
+		ends := make([]int, ph)
+		for i := start; i < min(len(files), start+cols); i++ {
+			a := files[i]
+			var tile []string
+			switch {
+			case m.masked && m.draftShown != a:
+				label := fmt.Sprintf("%d", i+1)
+				if pw >= 9 {
+					label = "[遮罩 " + label + "]"
+				}
+				if len(files) == 1 && available >= 28 {
+					label = "[待发图片已遮罩 · 点击揭开]"
+				}
+				tile = []string{muted(label)}
+			case a.thumb.img == nil:
+				tile = []string{muted(fmt.Sprint(i + 1))}
+			default:
+				tile = m.pictureRows(&a.thumb, pw, ph, 1)
+			}
+			width := m.lineWidth(tile[0])
+			for j, line := range tile {
+				if y+j == len(out) {
+					out = append(out, "")
+				}
+				out[y+j] += strings.Repeat(" ", x-ends[j]) + line
+				ends[j] = x + width
+			}
+			hits = append(hits, region{image.Rect(3+x, y, 3+x+width, y+len(tile)), target{index: i, action: "draftThumb"}})
+			x += width + 1
+		}
+	}
+	return out, hits
+}
+
 func (m *model) View() string {
 	if m.rainbow.repaint {
 		m.rainbow.repaint = false
@@ -614,19 +675,7 @@ func (m *model) View() string {
 	if !m.compact() {
 		lines = append(lines, "")
 	}
-	var preview []string
-	if r.file != nil && r.file.source == nil {
-		if m.masked && m.draftShown != r.file {
-			preview = []string{muted("[待发图片已遮罩 · 点击揭开]")}
-		} else if h >= 17 {
-			pw, ph := m.previewBounds(w-4, h-6)
-			if m.cell.w > 0 && !m.blocks {
-				preview = m.reserve(&r.file.thumb, pw, min(5, ph))
-			} else {
-				preview = r.file.thumb.lines(pw, min(5, ph))
-			}
-		}
-	}
+	preview, thumbs := m.draftStrip(r.file)
 	footer := 1 + m.draftHeight() + len(preview)
 	if r.reply != 0 {
 		footer += 2
@@ -674,8 +723,9 @@ func (m *model) View() string {
 			}
 		}
 	}
-	if m.masked && r.file != nil && r.file.source == nil && m.draftShown != r.file {
-		m.targets = append(m.targets, region{image.Rect(3, len(lines), 31, len(lines)+1), target{action: "draftReveal"}})
+	for _, hit := range thumbs {
+		hit.Rectangle = hit.Add(image.Pt(0, len(lines)))
+		m.targets = append(m.targets, hit)
 	}
 	for _, s := range preview {
 		lines = append(lines, "   "+s)

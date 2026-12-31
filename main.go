@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.14"
+const version = "0.20.15"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -932,6 +932,7 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.room().clearReply()
 		m.room().file = nil
+		m.draftShown = nil
 		m.typing = false
 		m.index = 0
 		m.input.Reset()
@@ -1399,10 +1400,10 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		m.typing = false
 		if r.file != nil {
 			files := r.file.items()
-			if len(files) > 1 {
-				files[len(files)-2].next = nil
-			} else {
+			if r.file.source != nil {
 				r.file = nil
+			} else {
+				m.draftClickFile(len(files)-1, true)
 			}
 			m.status = "已移除最后一个附件"
 			return nil

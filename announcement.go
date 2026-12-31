@@ -13,12 +13,18 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"升级后默认公开群消息发送来源",
-	"普通群新消息附带 (Love from CLI)",
-	"输入 /theme 可关闭公开来源",
-	"彩虹昵称开关保持原设置",
+	"多张待发图片并排显示，窄屏换行",
+	"右键缩略图直接移除单个附件",
+	"左键打开该附件的预览和编辑",
+	"移除时保留配文、引用和顺序",
 }
 var releaseHistory = [][]string{
+	{"v0.20.14",
+		"升级后默认公开群消息发送来源",
+		"普通群新消息附带 (Love from CLI)",
+		"输入 /theme 可关闭公开来源",
+		"彩虹昵称开关保持原设置",
+	},
 	{"v0.20.13",
 		"寄存柜图片随消息自动显示",
 		"视频显示封面，点击原位播放",
