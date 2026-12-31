@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.11"
+const version = "0.20.12"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -618,6 +618,11 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case stickerInventory:
 		return m, m.startPreload(v)
+	case savedThumbnail:
+		if m.s == v.session {
+			m.cacheThumbnails([]packReady{v.thumb})
+		}
+		return m, nil
 	case packProgress:
 		if m.preload != v.job {
 			return m, nil
@@ -625,6 +630,7 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		v.job.done += v.done
 		v.job.failed += v.failed
 		v.job.hits += v.hits
+		m.cacheThumbnails(v.thumbs)
 		return m, m.nextSticker()
 	case packDiskPage:
 		return m, m.applyPackDisk(v)

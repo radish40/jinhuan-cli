@@ -20,6 +20,12 @@ type sticker struct {
 }
 
 func (st sticker) path() string { return fmt.Sprintf("/api/chat/stickers/%d/%d", st.ID, st.Index) }
+
+type savedThumbnail struct {
+	session *session
+	thumb   packReady
+}
+
 func (m *model) addSticker(id, index int, u string) tea.Cmd {
 	if m.dm != nil {
 		return m.report(fmt.Errorf("私信图片不可加入群聊表情"))
@@ -40,12 +46,11 @@ func (m *model) addSticker(id, index int, u string) tea.Cmd {
 		}
 		m.updateSticker(st, true)
 		s := m.s
-		if m.masked || s.disk == nil {
+		if m.masked || m.packCache.data["saved:"+st.URL] != nil {
 			return nil
 		}
 		return func() tea.Msg {
-			s.savedThumb(st.URL)
-			return nil
+			return savedThumbnail{s, packReady{"saved:" + st.URL, s.savedThumb(st.URL)}}
 		}
 	})
 }

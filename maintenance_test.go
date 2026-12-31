@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func testLocalDir(t *testing.T) string {
@@ -226,6 +227,51 @@ func TestPublishedUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(v.release.Tag, d.asset.Name, d.asset.Digest)
+}
+
+func TestLocalMemoryPackPreload(t *testing.T) {
+	testLocalDir(t)
+	m := localParticipant(t, "testuser")
+	m.memoryOnly = true
+	m.openPositions()
+	m.w, m.h, m.cell = 52, 32, cellSize{10, 20}
+	c := m.s.catalog(false)
+	var keys, all []string
+	for _, group := range c.Groups {
+		for _, key := range group.Items {
+			if strings.HasPrefix(key, "paiju:") {
+				keys = append(keys, key)
+			}
+			if strings.HasPrefix(key, "paiju:") || strings.HasPrefix(key, "paijuka:") {
+				all = append(all, key)
+			}
+		}
+	}
+	c.Groups = []emojiGroup{{Items: all}}
+	start := time.Now()
+	runCmd(t, m, m.startPreload(stickerInventory{session: m.s, catalog: c}))
+	t.Logf("preloaded %s in %v, %.1f MiB pixels", m.cacheReport, time.Since(start), float64(m.packCache.bytes)/(1<<20))
+	if m.s.disk != nil || len(keys) < 161 || len(m.packCache.data) <= 256 {
+		t.Fatal("expected both packs in memory", len(keys), len(all))
+	}
+	for _, key := range all {
+		if m.packImage(key) == nil {
+			t.Fatal("missing", key)
+		}
+	}
+	if m.showPack(message{}, "表情包 · 牌局小人", keys) != nil {
+		t.Fatal("cold first page")
+	}
+	g := m.page.pack
+	if len(g.pages) != 17 {
+		t.Fatal("pages", len(g.pages))
+	}
+	for i := 0; i <= len(g.pages); i++ {
+		page := i % len(g.pages)
+		if m.packPage(m.page, g.rows[g.pages[page]].first) != nil || strings.Contains(m.View(), "加载中") {
+			t.Fatal("cold page", page+1)
+		}
+	}
 }
 
 func TestLocalPackDownload(t *testing.T) {

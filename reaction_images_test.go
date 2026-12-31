@@ -131,6 +131,11 @@ func TestParallelStickerCache(t *testing.T) {
 	}
 	start = time.Now()
 	cmd := m.showPack(message{}, "缓存测试", keys)
+	if cmd != nil || len(m.packCache.data) != len(keys) {
+		t.Fatal("preloaded page should render synchronously")
+	}
+	m.packCache = packPictures{}
+	cmd = m.showPack(message{}, "磁盘缓存", keys)
 	page, ok := cmd().(packDiskPage)
 	if !ok || len(page.hits) != len(keys) {
 		t.Fatal("warm batch", len(page.hits))

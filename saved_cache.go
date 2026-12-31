@@ -79,6 +79,23 @@ func (m *model) cachedStickers() []sticker {
 	return m.stickers
 }
 
+func (m *model) hasSticker(url string) bool {
+	return slices.ContainsFunc(m.stickers, func(st sticker) bool {
+		return st.URL == url && !st.Unavailable
+	})
+}
+
+func (m *model) forgetSticker(url string) {
+	m.s.disk.forgetSticker(url)
+	key := "saved:" + url
+	cache := &m.packCache
+	if img := cache.data[key]; img != nil {
+		cache.bytes -= img.Bounds().Dx() * img.Bounds().Dy() * 4
+		delete(cache.data, key)
+		cache.order = slices.DeleteFunc(cache.order, func(k string) bool { return k == key })
+	}
+}
+
 // Discard list responses started before the user added or removed a sticker.
 func (m *model) updateSticker(st sticker, added bool) {
 	m.stickerGeneration++
@@ -88,7 +105,7 @@ func (m *model) updateSticker(st sticker, added bool) {
 	if added {
 		items = append([]sticker{st}, items...)
 	} else {
-		m.s.disk.forgetSticker(st.URL)
+		m.forgetSticker(st.URL)
 	}
 	m.stickers = items
 	m.s.disk.saveList(items)
@@ -133,7 +150,7 @@ func (m *model) syncStickers(v stickerSync) tea.Cmd {
 		}
 		for _, old := range p.grid.items {
 			if !slices.ContainsFunc(v.items, func(st sticker) bool { return !st.Unavailable && st.URL == old.URL }) {
-				d.forgetSticker(old.URL)
+				m.forgetSticker(old.URL)
 			}
 		}
 	}

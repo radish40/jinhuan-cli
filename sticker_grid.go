@@ -71,6 +71,10 @@ func (m *model) gridLoad(p *panel, i int) tea.Cmd {
 		if g.thumbs[i] != nil || st.Unavailable || !safeImage(st.URL) {
 			continue
 		}
+		if im := m.packCache.data["saved:"+st.URL]; im != nil {
+			g.thumbs[i] = im
+			continue
+		}
 		if m.s == nil {
 			if f := m.cache[st.URL]; f != nil {
 				g.thumbs[i] = f.img
@@ -106,9 +110,10 @@ func (m *model) gridReady(v stickerReady) tea.Cmd {
 	}
 	for p := m.page; p != nil; p = p.back {
 		if p == v.p {
-			g.thumbs[v.index] = v.img
+			v.cached[v.index] = v.img
 			for j, im := range v.cached {
 				if im != nil {
+					m.packCache.put(packReady{"saved:" + g.items[p.top+j].URL, im})
 					g.thumbs[j] = im
 				}
 			}

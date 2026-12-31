@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -250,10 +251,12 @@ type packDownload struct {
 	automatic          bool
 	keys               []string
 	done, failed, hits int
+	priority           string
 }
 type packProgress struct {
 	job                *packDownload
 	done, failed, hits int
+	thumbs             []packReady
 }
 
 func (m *model) cachePack() tea.Cmd {
@@ -263,7 +266,7 @@ func (m *model) cachePack() tea.Cmd {
 		m.page.info = "已停止缓存，已下载的表情会保留"
 		return nil
 	}
-	if m.s == nil || m.s.disk == nil {
+	if m.s == nil {
 		return nil
 	}
 	job := &packDownload{}
@@ -287,7 +290,7 @@ func (m *model) nextSticker() tea.Cmd {
 	if job.done == len(job.keys) {
 		m.preload = nil
 		result := fmt.Sprintf("已缓存 %d 张，本地 %d 张，失败 %d 张", job.done-job.failed, job.hits, job.failed)
-		m.cacheReport = fmt.Sprintf("缓存 %d/%d · 失败 %d", job.done-job.failed, job.done, job.failed)
+		m.cacheReport = fmt.Sprintf("%d/%d · 失败 %d", job.done-job.failed, job.done, job.failed)
 		if m.page != nil && m.page.pack != nil {
 			m.page.info = result
 		} else if !job.automatic {
@@ -295,58 +298,88 @@ func (m *model) nextSticker() tea.Cmd {
 		}
 		return nil
 	}
-	// Batch disk hits to avoid redrawing the conversation for every item.
-	keys := job.keys[job.done:min(job.done+64, len(job.keys))]
+	m.prioritizePack(job)
+	keys := job.keys[job.done:min(job.done+16, len(job.keys))]
+	thumbs := make([]packReady, len(keys))
 	exts := make([]string, len(keys))
 	for i, k := range keys {
+		thumbs[i] = packReady{k, m.packCache.data[k]}
 		exts[i] = m.stickerExt(k)
-		if url, saved := strings.CutPrefix(k, "saved:"); saved && !slices.ContainsFunc(m.stickers, func(st sticker) bool { return st.URL == url && !st.Unavailable }) {
+		if url, saved := strings.CutPrefix(k, "saved:"); saved && !m.hasSticker(url) {
 			exts[i] = "skip"
 		}
 	}
+	side := min(128, int(math.Sqrt(float64(cacheLimit*3/4)/4/float64(len(job.keys)))))
 	return func() tea.Msg {
-		progress := packProgress{job: job}
+		progress := packProgress{job: job, done: len(keys), thumbs: thumbs}
 		var wg sync.WaitGroup
-		var failed [stickerWorkers]bool
-		pending := 0
-		for i, k := range keys {
-			if s.ctx.Err() != nil {
-				break
-			}
-			progress.done++
-			if exts[i] == "skip" {
-				progress.failed++
-				continue
-			}
-			path := s.disk.path(k, "png")
-			if st, e := os.Lstat(path); e == nil && st.Mode().IsRegular() && st.Size() > 0 && time.Since(st.ModTime()) < 30*24*time.Hour {
-				progress.hits++
-				continue
-			}
-			slot := pending
-			pending++
+		hits := make([]bool, len(keys))
+		for lane := range min(stickerWorkers, len(keys)) {
 			wg.Go(func() {
-				var img image.Image
-				if url, saved := strings.CutPrefix(k, "saved:"); saved {
-					img = s.savedThumb(url)
-				} else {
-					img = s.platformPicture(k, exts[i]).img
-				}
-				if _, err := os.Stat(path); err != nil || img == nil {
-					failed[slot] = true
+				for i := lane; i < len(keys) && s.ctx.Err() == nil; i += stickerWorkers {
+					k := keys[i]
+					if exts[i] == "skip" {
+						continue
+					}
+					if thumbs[i].img != nil {
+						hits[i] = true
+						continue
+					}
+					img := s.disk.image(k)
+					if img != nil {
+						hits[i] = true
+					} else if url, saved := strings.CutPrefix(k, "saved:"); saved {
+						img = s.savedThumb(url)
+					} else {
+						img = s.platformPicture(k, exts[i]).img
+					}
+					if img != nil && max(img.Bounds().Dx(), img.Bounds().Dy()) > side {
+						img = imaging.Fit(img, max(1, side), max(1, side), imaging.Linear)
+					}
+					thumbs[i].img = img
 				}
 			})
-			if pending == stickerWorkers {
-				break
-			}
 		}
 		wg.Wait()
-		for _, bad := range failed {
-			if bad {
+		for i, thumb := range thumbs {
+			if hits[i] {
+				progress.hits++
+			}
+			if thumb.img == nil {
 				progress.failed++
 			}
 		}
 		return progress
+	}
+}
+
+func (m *model) prioritizePack(job *packDownload) {
+	if m.page == nil || m.page.pack == nil || !job.automatic {
+		return
+	}
+	grid := m.page.pack
+	if len(grid.keys) == 0 || m.page.top >= len(grid.keys) {
+		return
+	}
+	first := grid.keys[m.page.top]
+	if first == job.priority {
+		return
+	}
+	job.priority = first
+	remaining := job.keys[job.done:]
+	pending := make(map[string]int, len(remaining))
+	for i, key := range remaining {
+		pending[key] = i
+	}
+	next := 0
+	for offset := range grid.keys {
+		key := grid.keys[(m.page.top+offset)%len(grid.keys)]
+		if i, ok := pending[key]; ok && i >= next {
+			pending[remaining[next]] = i
+			remaining[next], remaining[i] = remaining[i], remaining[next]
+			delete(pending, key)
+			next++
+		}
 	}
 }
 
@@ -360,19 +393,22 @@ type stickerInventory struct {
 
 func (m *model) preloadStickers() tea.Cmd {
 	s, generation := m.s, m.stickerGeneration
-	if s == nil || s.disk == nil || m.memoryOnly {
+	if s == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		catalog := s.catalog(false)
+		var catalog *emojiCatalog
+		var wg sync.WaitGroup
+		wg.Go(func() { catalog = s.catalog(false) })
 		var list struct{ Items []sticker }
 		err := s.call("GET", "/api/chat/stickers", nil, &list)
+		wg.Wait()
 		return stickerInventory{s, catalog, list.Items, generation, err == nil}
 	}
 }
 
 func (m *model) startPreload(v stickerInventory) tea.Cmd {
-	if m.s != v.session || m.memoryOnly || m.s.disk == nil || m.preload != nil {
+	if m.s == nil || m.s != v.session || m.preload != nil {
 		return nil
 	}
 	if m.emojis == nil {

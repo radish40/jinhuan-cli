@@ -169,8 +169,35 @@ func TestAutoStickerPreload(t *testing.T) {
 			}
 		}
 	}
-	m.memoryOnly = true
-	if m.preloadStickers() != nil {
-		t.Fatal("memory only")
+	private := newModel(context.Background(), site.URL, "chat")
+	private.s = &session{account: "a", ctx: private.ctx, origin: site.URL, native: &nativeClient{client: site.Client()}}
+	private.memoryOnly = true
+	private.openPositions()
+	runCmd(t, private, private.preloadStickers())
+	if private.s.disk != nil || len(private.packCache.data) != 4 || count.Load() != 8 {
+		t.Fatal("memory preload", private.cacheReport, count.Load())
+	}
+	if cmd := private.showPack(message{}, "测试", []string{"bb:a", "bb:b", "bm:c"}); cmd != nil || strings.Contains(private.View(), "加载中") {
+		t.Fatal("warm memory page queued work")
+	}
+	if cmd := private.fillStickers(private.show("收藏"), private.stickers); cmd != nil || private.page.grid.thumbs[0] == nil {
+		t.Fatal("saved thumbnail was not ready")
+	}
+	runCmd(t, private, private.preloadStickers())
+	if count.Load() != 8 {
+		t.Fatal("repeated download", count.Load())
+	}
+	st := private.stickers[0]
+	key := "saved:" + st.URL
+	late := savedThumbnail{private.s, packReady{key, private.packCache.data[key]}}
+	private.updateSticker(st, false)
+	private.Update(late)
+	if private.packCache.data[key] != nil {
+		t.Fatal("removed favorite restored by late thumbnail")
+	}
+	private.updateSticker(st, true)
+	private.Update(late)
+	if private.packCache.data[key] == nil {
+		t.Fatal("new favorite not cached")
 	}
 }

@@ -115,11 +115,45 @@ func (m *model) packImage(k string) image.Image {
 	}
 	return m.packCache.data[k]
 }
+
+func (m *model) cacheThumbnails(thumbs []packReady) {
+	for _, thumb := range thumbs {
+		if thumb.img == nil {
+			continue
+		}
+		url, saved := strings.CutPrefix(thumb.key, "saved:")
+		if saved && !m.hasSticker(url) {
+			continue
+		}
+		m.packCache.put(thumb)
+		for p := m.page; p != nil; p = p.back {
+			if p.previewKey == thumb.key && p.image == nil {
+				p.image = &picture{img: thumb.img}
+				p.info = ""
+			}
+			if grid := p.pack; grid != nil {
+				delete(grid.failed, thumb.key)
+				for i, row := range grid.visible() {
+					if slices.Contains(grid.keys[row.first:row.end], thumb.key) {
+						grid.visible()[i].sheet = picture{}
+					}
+				}
+			}
+			if grid := p.grid; saved && grid != nil && !m.masked && !grid.list {
+				for i, st := range grid.items[p.top:min(p.top+m.gridCapacity(), len(grid.items))] {
+					if st.URL == url && !st.Unavailable {
+						grid.thumbs[i] = thumb.img
+						grid.sheet = picture{}
+					}
+				}
+			}
+		}
+	}
+}
 func (m *model) loadPack(g *packGrid) tea.Cmd {
 	c := &m.packCache
 	if c.fetching == nil {
 		c.fetching = map[string]bool{}
-		c.data = map[string]image.Image{}
 	}
 	// Disk hits on the current page should never queue behind slow network misses.
 	if m.s != nil && m.s.disk != nil {
@@ -203,12 +237,15 @@ func packThumbnail(im image.Image) image.Image {
 	return im
 }
 func (c *packPictures) put(v packReady) {
+	if c.data == nil {
+		c.data = make(map[string]image.Image)
+	}
 	if v.img != nil && c.data[v.key] == nil {
 		size := func(im image.Image) int { b := im.Bounds(); return b.Dx() * b.Dy() * 4 }
 		c.data[v.key] = v.img
 		c.order = append(c.order, v.key)
 		c.bytes += size(v.img)
-		for len(c.order) > 256 || c.bytes > 64<<20 {
+		for c.bytes > cacheLimit {
 			k := c.order[0]
 			c.order = c.order[1:]
 			c.bytes -= size(c.data[k])
@@ -219,6 +256,9 @@ func (c *packPictures) put(v packReady) {
 func (m *model) packLoaded(v packReady) tea.Cmd {
 	c := &m.packCache
 	delete(c.fetching, v.key)
+	if v.img == nil {
+		v.img = m.packImage(v.key)
+	}
 	c.put(v)
 	if old := m.cache[v.key]; old != nil && old.err != nil && v.img != nil {
 		m.cache[v.key] = &picture{url: v.key, img: v.img}
@@ -235,6 +275,8 @@ func (m *model) packLoaded(v packReady) tea.Cmd {
 		if g := p.pack; g != nil {
 			if v.img == nil {
 				g.failed[v.key] = true
+			} else {
+				delete(g.failed, v.key)
 			}
 			rows := g.visible()
 			for i, r := range rows {
@@ -412,20 +454,23 @@ func (m *model) packView(p *panel) []string {
 		lines[h-2] = gold(" 正在提交…")
 	}
 	lines[h-1] = muted(" Tab 换分类  A/D 翻页  右键预览  P 置顶  R 重试")
-	if m.s != nil && m.s.disk != nil && (m.preload != nil || slices.ContainsFunc(g.keys, platformKey.MatchString)) {
+	if m.s != nil && (m.preload != nil || slices.ContainsFunc(g.keys, platformKey.MatchString)) {
 		label := "[缓存整包]"
+		mode := "加密缓存"
+		if m.s.disk == nil {
+			mode = "内存缓存"
+		}
+		lines[h-1] = muted(" " + mode)
 		if m.preload == nil && m.cacheReport != "" {
-			lines[h-1] = muted(" " + m.cacheReport)
+			lines[h-1] = muted(" " + mode + " " + m.cacheReport)
 		}
 		if job := m.preload; job != nil {
 			label = fmt.Sprintf("[停止缓存 %d/%d]", job.done, len(job.keys))
-			lines[h-1] = muted(fmt.Sprintf(" 本地 %d · 失败 %d", job.hits, job.failed))
+			lines[h-1] = muted(fmt.Sprintf(" %s · 失败 %d", mode, job.failed))
 		}
 		x := m.w - 1 - ansi.StringWidth(label)
 		lines[h-1] = fit(lines[h-1], x) + sky(label)
 		g.buttons = append(g.buttons, region{image.Rect(x, h-1, m.w-1, h), target{action: "cache"}})
-	} else if m.s != nil && m.s.disk == nil {
-		lines[h-1] = muted(" 仅内存缓存 · 未启用磁盘预加载")
 	}
 	return lines
 }
