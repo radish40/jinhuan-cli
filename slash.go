@@ -24,6 +24,7 @@ type slashItem struct {
 }
 
 var slashAliases = map[string]string{
+	"quit":  "exit 退出",
 	"title": "logo 标题 图标 字样 外观",
 	"g":     "group groups 换群 群聊 群聊选择", "h": "help 帮助", "m": "menu 功能",
 	"s": "stickers 收藏表情 表情包", "emoji": "表情包", "f": "favorites 收藏消息",
@@ -145,7 +146,7 @@ func (m *model) slashKey(k tea.KeyMsg) tea.Cmd {
 	q := p.field.Value()
 	// Preserve file paths, literal slash messages and existing bot commands.
 	botText := m.bot && (q == "help" || strings.Contains(q, " ") || len(m.slashItems()) == 0)
-	if botText || strings.ContainsAny(q, "/\\.") || strings.HasPrefix(q, "img ") || q == "quit" {
+	if botText || strings.ContainsAny(q, "/\\.") || strings.HasPrefix(q, "img ") {
 		m.slash = nil
 		if !strings.HasPrefix(q, "/") {
 			q = "/" + q

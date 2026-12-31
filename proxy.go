@@ -165,7 +165,12 @@ func browserAllocator(ctx context.Context, opts ...cd.ExecAllocatorOption) (cont
 	default:
 		opts = append(opts, cd.ProxyServer(value))
 	}
-	return cd.NewExecAllocator(ctx, opts...)
+	dir, err := newSessionDir(sessionBase())
+	if err == nil {
+		opts = append(opts, cd.UserDataDir(dir.path))
+	}
+	alloc, stop := cd.NewExecAllocator(ctx, opts...)
+	return alloc, trackBrowser(ctx, stop, dir)
 }
 
 func (m *model) proxyMenu() tea.Cmd {

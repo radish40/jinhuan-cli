@@ -37,19 +37,28 @@ func (m *model) welcome() string {
 	if m.mode == "name" || m.mode == "password" {
 		label := "登录名"
 		if m.mode == "password" {
-			label = "密码 · " + simple(m.loginName)
+			label = "密码 · " + maskedAccount(m.loginName)
 		}
-		lines = append(lines, start+mint(label)+"   "+muted(m.site), "", start+mint("> ")+m.input.View())
-		toggle := "[ ] 记住账号密码  Tab"
+		lines = append(lines, start+mint(label)+"   "+muted(m.site), "", start+mint("> ")+m.loginField())
+		toggle := "账密不保存  [Tab 开启]"
 		if m.rememberLogin {
-			toggle = "[x] 记住账号密码  Tab"
+			toggle = "登录成功后保存账密  [Tab 关闭]"
+			if m.useSaved {
+				toggle = "账密已保存  [Tab 删除]"
+			} else if m.savedLogin.Name != "" {
+				toggle = "登录后更新账密  [Tab 删除旧账密]"
+			}
 		}
 		if m.memoryOnly {
-			toggle = "本次不保存"
+			toggle = "临时模式 · 账密不读取、不保存"
 		} else {
 			m.targets = append(m.targets, region{image.Rect(len(start), len(lines), len(start)+ansi.StringWidth(toggle), len(lines)+1), target{action: "rememberLogin"}})
 		}
-		lines = append(lines, start+sky(toggle), start+muted("Enter 继续    Esc 返回"))
+		hint := "Enter 继续    Esc 返回"
+		if m.useSaved {
+			hint = "Enter 使用 · 直接输入替换"
+		}
+		lines = append(lines, start+sky(toggle), start+muted(hint))
 	} else if m.mode == "signing" {
 		lines = append(lines, start+"正在登录…")
 	} else if m.mode == "login" {
@@ -68,15 +77,17 @@ func (m *model) welcome() string {
 		} else if m.installFailed {
 			update = "4 失败"
 		}
-		mode := "6 不保存"
-		if m.memoryOnly {
-			mode += " ✓"
+		mode := "6 切换模式"
+		if m.h >= 14 {
+			lines = append(lines, start+mint(m.loginSummary()), start)
+		} else {
+			lines[len(lines)-2] = start + mint(m.loginSummary())
 		}
 		y := len(lines) - 1
 		clear := "5 清除数据"
 		if m.w < 52 {
 			clear = "5 清除"
-			mode = strings.Replace(mode, "不保存", "临时", 1)
+			mode = "6 模式"
 			switch {
 			case m.installed:
 				update = "4 切换"
@@ -95,8 +106,8 @@ func (m *model) welcome() string {
 		}
 	}
 	if m.status != "" {
-		if m.mode == "start" && len(lines)+2 > m.h {
-			lines[len(lines)-2] = gold(" " + simple(m.status))
+		if len(lines)+2 > m.h && (m.mode == "start" || m.mode == "name" || m.mode == "password") {
+			lines[3] = gold(" " + simple(m.status))
 		} else {
 			lines = append(lines, "", gold(" "+simple(m.status)))
 		}
@@ -694,14 +705,29 @@ func (m *model) header() string {
 			}
 			buttons = append(buttons, button{label, "updateClient"})
 		}
+		buttons = append(buttons, button{"退出", "quit"})
 		for i := len(buttons) - 1; i >= 0; i-- {
 			item := buttons[i]
-			if item.action == "updateClient" && m.dm != nil && m.w < 64 {
+			if item.action == "updateClient" && (m.w < 54 || m.dm != nil && m.w < 64) {
 				continue
 			}
 			label := "[" + item.label + "]"
+			if m.w < 46 {
+				switch item.action {
+				case "dmInbox":
+					label = "私信 "
+					if _, n := m.dmUnread(); n > 0 {
+						label = "[" + item.label + "]"
+					}
+				case "quit":
+					label = "退出"
+				}
+			}
 			end := m.w - 1 - ansi.StringWidth(access)
 			x := end - ansi.StringWidth(label)
+			if x < 12 {
+				continue
+			}
 			m.targets = append(m.targets, region{image.Rect(x, 0, end, 1), target{action: item.action}})
 			access = sky(label) + access
 		}

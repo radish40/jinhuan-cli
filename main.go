@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf16"
@@ -17,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.1"
+const version = "0.20.2"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -407,7 +409,7 @@ func (m *model) submit() tea.Cmd {
 		return nil
 	}
 	if text == "/quit" {
-		return tea.Quit
+		return m.confirmExit()
 	}
 	if text == "/help" && !m.bot {
 		m.help = true
@@ -956,13 +958,14 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		if key == "esc" {
 			m.loginPrefs = loginPrefs{}
+			m.loginName = ""
 			m.status = ""
 			m.mode = "start"
 			m.resetInput()
 			return nil
 		}
 		if key == "enter" {
-			val := m.input.Model.Value()
+			val := m.loginValue()
 			if val == "" {
 				return nil
 			}
@@ -973,26 +976,31 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 				m.input.Placeholder = "输入登录密码"
 				m.input.EchoMode = textinput.EchoPassword
 				m.input.EchoCharacter = '*'
-				if m.savedLogin.Name != "" && m.savedLogin.Name != m.loginName {
+				if m.useSaved && m.savedLogin.Name != m.loginName {
 					m.rememberLogin = false
 				}
-				if m.rememberLogin && m.loginName == m.savedLogin.Name {
-					m.input.Model.SetValue(m.savedLogin.Password)
-					m.input.CursorEnd()
-				}
+				m.useSaved = m.rememberLogin && m.loginName == m.savedLogin.Name && m.savedLogin.Name != ""
 				return nil
 			}
 			m.mode = "signing"
-			m.resetInput()
 			name, site, ctx := m.loginName, m.site, m.ctx
-			save := m.rememberLogin && !m.memoryOnly
+			m.loginName = ""
+			save := m.rememberLogin && !m.memoryOnly && (!m.useSaved || m.input.Model.Value() != "")
 			m.loginPrefs = loginPrefs{}
+			m.resetInput()
 			return func() tea.Msg {
 				c := passwordLogin(ctx, site, name, val)
 				if c.err == nil && save && saveLogin(site, loginPair{name, val}) != nil {
 					c.s.loginWarning = "登录成功，但系统凭据库不可用，未保存密码"
 				}
 				return c
+			}
+		}
+		if m.useSaved && (k.Type == tea.KeyRunes || k.Type == tea.KeyBackspace || k.Type == tea.KeyDelete || key == "ctrl+v" || key == "ctrl+u" || key == "ctrl+w" || key == " ") {
+			m.useSaved = false
+			if m.mode == "name" {
+				m.rememberLogin = false
+				m.status = "已切换账号，原账密仍保留"
 			}
 		}
 		var cmd tea.Cmd
@@ -1024,6 +1032,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			return m.confirmClear()
 		case "6":
 			m.memoryOnly = !m.memoryOnly
+			m.status = ""
 			return nil
 		case "1", "enter":
 			if route(m.ctx).value == blockedMode {
@@ -1440,8 +1449,12 @@ func run() error {
 			return nil
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	signals, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stopSignals()
+	var browsers browserTracker
+	ctx, cancel := context.WithCancel(context.WithValue(signals, trackerKey{}, &browsers))
 	defer cancel()
+	cleanSessions(sessionBase())
 	var m *model
 	if handover {
 		m, err = acceptHandoff(ctx, site)
@@ -1470,9 +1483,10 @@ func run() error {
 	}
 	m.autoInstall = autoEnabled()
 	m.applyTheme()
-	program := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(&terminalOutput{File: os.Stdout}), tea.WithFilter(validWindow))
+	program := tea.NewProgram(m, tea.WithoutSignalHandler(), tea.WithContext(ctx), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(&terminalOutput{File: os.Stdout}), tea.WithFilter(validWindow))
 	m.sendUI = program.Send
 	_, err = program.Run()
+	cancel()
 	m.stopBridge()
 	m.stopPlayback()
 	if m.siteView != nil {
@@ -1489,6 +1503,7 @@ func run() error {
 			d.mu.Unlock()
 		}
 	}
+	browsers.wait()
 	if m.clearOnExit {
 		dir, e := os.UserConfigDir()
 		if e != nil {
@@ -1500,7 +1515,12 @@ func run() error {
 		fmt.Println("本机配置和表情缓存已清除。")
 	}
 	if m.next != nil {
-		cancel()
+		signalsClosed := signals.Err() != nil
+		stopSignals()
+		if signalsClosed {
+			m.next.input.Close()
+			return m.next.cmd.Wait()
+		}
 		return m.next.activate()
 	}
 	if errors.Is(err, context.Canceled) {

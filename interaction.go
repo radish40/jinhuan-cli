@@ -337,6 +337,8 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 				return m.shortcut(clicked.action)
 			case "title":
 				return m.titleMenu()
+			case "quit":
+				return m.confirmExit()
 			case "dmInbox":
 				return m.dmInbox()
 			case "dmBack":

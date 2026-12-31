@@ -29,7 +29,7 @@ type nativeClient struct {
 	stream      *websocket.Conn
 	group       int
 	live, dirty bool
-	dir         string
+	temp        *sessionDir
 }
 type socketState struct{ Live, Dirty bool }
 type uploadResult struct {
@@ -262,13 +262,13 @@ func (s *session) viewNative(path string) error {
 	if s.ctx.Err() != nil {
 		return s.ctx.Err()
 	}
-	if n.dir == "" {
-		n.dir, e = os.MkdirTemp("", "jinhuan-")
+	if n.temp == nil {
+		n.temp, e = newSessionDir(sessionBase())
 		if e != nil {
 			return e
 		}
 	}
-	f, e := os.CreateTemp(n.dir, "image-*."+format)
+	f, e := os.CreateTemp(n.temp.path, "image-*."+format)
 	if e != nil {
 		return e
 	}
@@ -315,9 +315,7 @@ func newNativeSession(parent context.Context, site string) *session {
 			n.stream.Close()
 		}
 		n.client.CloseIdleConnections()
-		if n.dir != "" {
-			os.RemoveAll(n.dir)
-		}
+		n.temp.close()
 	}}
 	return s
 }

@@ -136,9 +136,18 @@ func (m *model) groupCommands(add func(string, string, func() tea.Cmd)) {
 	add("g", "切换群聊", func() tea.Cmd { m.finish(""); return m.key(tea.KeyMsg{Type: tea.KeyTab}) })
 	add("proxy", "网络代理 · 仅本客户端", m.proxyMenu)
 	add("update", "客户端更新 · v"+version, m.updatesMenu)
+	add("quit", "退出程序   /quit", m.confirmExit)
 	add("clear", "清除本机数据并退出", m.confirmClear)
 	add("h", "快捷键", func() tea.Cmd { m.finish(""); m.help = true; return nil })
 }
+func (m *model) confirmExit() tea.Cmd {
+	p := m.show("退出尽欢 CLI？")
+	p.add("取消", m.backPanel)
+	p.add("确认退出", func() tea.Cmd { return tea.Quit })
+	m.detailRows(p, "未发送的草稿将丢失。退出会清理临时文件，保留已保存的账号和设置。")
+	return nil
+}
+
 func (m *model) searchBox() tea.Cmd {
 	return m.ask("搜索正文或 @用户名", "", func(q string) tea.Cmd {
 		if strings.TrimSpace(q) == "" {

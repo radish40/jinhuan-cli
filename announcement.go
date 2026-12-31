@@ -13,12 +13,18 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"消息下直接显示表情和回应者昵称",
-	"短句回应优先显示昵称",
-	"修复输入框聚焦时出现的颜色代码",
+	"右上角可退出，重开补清临时文件",
+	"显示账密保存状态，预填账号脱敏",
+	"感谢 @mtgpublic 提交 PR #1",
+	"修复 Sixel 图片滚动和遮罩残影",
 }
 
 var releaseHistory = [][]string{
+	{"v0.20.1",
+		"消息下直接显示表情和回应者昵称",
+		"短句回应优先显示昵称",
+		"修复输入框聚焦时出现的颜色代码",
+	},
 	{"v0.20.0",
 		"在线更新保留登录、位置和草稿",
 		"接管失败自动返回新版登录页",

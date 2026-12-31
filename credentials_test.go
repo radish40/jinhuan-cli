@@ -17,7 +17,7 @@ func TestLoginConsent(t *testing.T) {
 	m := newModel(context.Background(), defaultSite, "name")
 	m.w, m.h = 38, 10
 	m.loadLogin()
-	if m.rememberLogin || !strings.Contains(m.View(), "[ ]") {
+	if m.rememberLogin || !strings.Contains(m.View(), "账密不保存") {
 		t.Fatal("must be opt-in")
 	}
 	clickAt(m, findButton(t, m, "rememberLogin", 0, 0))
@@ -44,11 +44,11 @@ func TestLoginConsent(t *testing.T) {
 		}
 	}
 	m.loadLogin()
-	if m.input.Value() != pair.Name {
+	if m.loginValue() != pair.Name || m.input.Value() != "" || strings.Contains(m.View(), pair.Name) {
 		t.Fatal("missing login")
 	}
 	m.key(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.input.Value() != pair.Password || strings.Contains(m.View(), pair.Password) {
+	if m.loginValue() != pair.Password || m.input.Value() != "" || !strings.Contains(m.View(), "********") || strings.Contains(m.View(), pair.Password) {
 		t.Fatal("incorrect masked password")
 	}
 	m.key(tea.KeyMsg{Type: tea.KeyTab})
@@ -108,6 +108,14 @@ func TestLocalPasswordOptIn(t *testing.T) {
 		n.loadLogin()
 		if n.rememberLogin != (tc.valid && tc.save) {
 			t.Fatal("wrong consent")
+		}
+		if n.useSaved {
+			n.key(tea.KeyMsg{Type: tea.KeyEnter})
+			c := n.key(tea.KeyMsg{Type: tea.KeyEnter})().(connected)
+			if c.err != nil {
+				t.Fatal("saved login failed", c.err)
+			}
+			c.s.close()
 		}
 	}
 }
