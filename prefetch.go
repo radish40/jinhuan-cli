@@ -56,6 +56,13 @@ func (m *model) imageQueue() ([]string, int, map[string]bool) {
 				}
 			}
 		}
+		if m.s != nil && !m.zoom && !m.masked && !msg.Deleted {
+			for _, rx := range msg.Reactions {
+				if reactionImageKey(rx.Emoji) && (reactionIcons[rx.Emoji] == "" || m.cell.w > 0 && !m.blocks) {
+					add(rx.Emoji)
+				}
+			}
+		}
 		for index, pic := range msg.pics() {
 			if m.zoom {
 				if index != m.index {

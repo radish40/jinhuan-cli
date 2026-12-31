@@ -129,9 +129,15 @@ func (f messageInput) View() string {
 var draftCursor = lipgloss.NewStyle().Reverse(true).Render
 
 func (m *model) draftRows() []string {
+	if m.rainbow.pending && m.animateInput() {
+		return m.input.renderDraft(m.w-7, m.draftHeight(), true, m.rainbow.phase)
+	}
 	return m.input.render(m.w-7, m.draftHeight(), m.typing)
 }
 func (f messageInput) render(width, height int, typing bool) []string {
+	return f.renderDraft(width, height, typing, -1)
+}
+func (f messageInput) renderDraft(width, height int, typing bool, phase int) []string {
 	rows, current := f.window(width, height)
 	out := make([]string, height)
 	for i, r := range rows {
@@ -150,6 +156,14 @@ func (f messageInput) render(width, height int, typing bool) []string {
 			}
 
 			break
+		}
+		if phase >= 0 {
+			cursor := -1
+			if i == current {
+				cursor = f.Position()
+			}
+			out[i] = prefix + rainbowRow(r, cursor, phase)
+			continue
 		}
 		if i != current || !typing {
 			out[i] = prefix + light(r.text)

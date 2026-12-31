@@ -21,6 +21,7 @@ if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", site):
     raise SystemExit("Requires the local test site")
 arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
 rows = {}
+rainbow_colors = set()
 
 
 def read_screen(seconds=0.6):
@@ -30,6 +31,8 @@ def read_screen(seconds=0.6):
         data += os.read(master, 65536)
         if time.monotonic() >= until:
             break
+    if "终端第一行".encode() in re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", data):
+        rainbow_colors.update(re.findall(rb"\x1b\[38;2;(\d+;\d+;\d+)m" + "终".encode(), data))
     for number, row in re.findall(
         rb"\x1b\[(\d+);1H\x1b\[2K(.*?)(?=\x1b\[\d+;1H\x1b\[2K|$)", data, re.S
     ):
@@ -109,7 +112,7 @@ with tempfile.TemporaryDirectory() as config:
     proc = subprocess.Popen(
         ["./dist/jinhuan-linux-" + arch, "login"],
         stdin=slave, stdout=slave, stderr=slave,
-        env=dict(os.environ, TERM="xterm-256color", XDG_CONFIG_HOME=config,
+        env=dict(os.environ, NO_COLOR="", TERM="xterm-256color", XDG_CONFIG_HOME=config,
                  JINHUAN_URL=site, JINHUAN_GRAPHICS="blocks"),
     )
     try:
@@ -157,6 +160,8 @@ with tempfile.TemporaryDirectory() as config:
         choose("[不同意]", 16)
         find("已投不同意")
         send("\x1b[200~终端第一行\r\n\r\n多行末尾\x1b[201~")
+        assert len(rainbow_colors) >= 2, rainbow_colors
+        print("rainbow draft frames", len(rainbow_colors), flush=True)
         assert find("多行末尾") - find("终端第一行") == 2
         find("[发送]")
         send("\r")

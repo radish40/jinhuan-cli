@@ -205,15 +205,7 @@ func (m *model) block(msg message, w, h int, selected bool) ([]string, map[int][
 			}
 			end, right := start, 0
 			for end < len(lines) && lines[end] != "" {
-				row := lines[end]
-				if strings.Contains(row, "\x00") {
-					// Sixel placeholders occupy the cells reserved by their links.
-					for _, r := range links[end] {
-						right = max(right, r.Max.X)
-					}
-				} else {
-					right = max(right, ansi.StringWidth(row))
-				}
+				right = max(right, m.lineWidth(lines[end]))
 				end++
 			}
 			dx := max(0, w-2-right)

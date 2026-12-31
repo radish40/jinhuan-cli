@@ -104,6 +104,18 @@ func (m *model) themeMenu() tea.Cmd {
 	for _, option := range []struct{ key, label string }{{"", "跟随终端"}, {"dark", "深色背景"}, {"light", "浅色背景"}} {
 		add(option.label, m.book.Theme == option.key, func() { m.book.Theme = option.key; m.applyTheme() })
 	}
+	rainbow := "输入彩虹动效 · 开"
+	if m.book.NoRainbow {
+		rainbow = "输入彩虹动效 · 关"
+	}
+	p.add(rainbow, func() tea.Cmd {
+		m.book.NoRainbow = !m.book.NoRainbow
+		m.remember()
+		if m.book.NoRainbow {
+			return m.finish("已关闭输入彩虹动效")
+		}
+		return m.finish("已开启输入彩虹动效")
+	})
 	p.add(fmt.Sprintf("视频缩放 · %d%%", m.videoPercent()), m.videoMenu)
 	p.info = "位置、配色和背景可分别选择"
 	return nil

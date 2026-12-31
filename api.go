@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cd "github.com/chromedp/chromedp"
+	"golang.org/x/sync/singleflight"
 )
 
 type group struct {
@@ -129,6 +130,7 @@ var errAccess = errors.New("群聊访问权限已变化，请切换群聊")
 var errLogin = errors.New("登录已失效，请重新登录")
 
 type session struct {
+	stickerLoads singleflight.Group
 	loginWarning string
 	self         user
 	cacheOrigin  string

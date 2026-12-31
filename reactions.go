@@ -77,59 +77,116 @@ func (m *model) applyResponders(v *reactionResult) tea.Cmd {
 	return m.loadResponders()
 }
 
+// The web client uses these seven image assets for its featured Unicode
+// reactions. The original key is also the mutation payload, never the URL.
+var reactionIcons = map[string]string{
+	"❤️": "heart", "👍": "thumbsup", "😆": "laughing", "😮": "open_mouth", "👏": "clap", "🎊": "confetti_ball", "🤗": "hugs",
+}
+
+func reactionImageKey(k string) bool {
+	return reactionIcons[k] != "" || len(k) <= 113 && platformKey.MatchString(k)
+}
+
+func (m *model) reactionIcon(k string) []string {
+	if m.masked || !reactionImageKey(k) {
+		return nil
+	}
+	p := m.cache[k]
+	if p == nil || p.img == nil || p.err != nil {
+		return nil
+	}
+	if m.cell.w > 0 && m.cell.h > 0 && !m.blocks {
+		return m.reserve(p, 3, 1)
+	}
+	// Keep native Unicode glyphs on text terminals. Custom stickers get a
+	// small color sample alongside their accessible name.
+	if reactionIcons[k] != "" {
+		return nil
+	}
+	return p.lines(4, 2)
+}
+
 func (m *model) reactionRows(msg message, w int, lines []string, links map[int][]region) []string {
-	row := bodyIndent
+	left := len(bodyIndent)
+	x := left
+	var row []string
 	flush := func() {
-		if row != bodyIndent {
-			lines = append(lines, row)
-			row = bodyIndent
-		}
+		lines = append(lines, row...)
+		row = nil
+		x = left
 	}
 	for _, rx := range msg.Reactions {
-		label := strings.Join(strings.Fields(simple(m.reactionLabel(rx.Emoji))), " ")
-		if rx.Mine {
-			label = "✓ " + label
-		}
 		var names []string
 		for _, u := range rx.Who {
-			if name := strings.Join(strings.Fields(simple(u.label())), " "); name != "" {
+			if name := oneLine(u.label()); name != "" {
 				names = append(names, name)
 			}
 		}
+		count := ""
 		if len(names) == 0 {
-			label += fmt.Sprintf(" %d", rx.Count)
+			count = fmt.Sprintf(" %d", rx.Count)
 		} else if len(names) < rx.Count {
 			names = append(names, fmt.Sprintf("另%d人", rx.Count-len(names)))
 		}
-		badge := gold("[" + ansi.Truncate(label, max(4, (w-9)/2), "…") + "]")
-		available := w - 2 - len(bodyIndent) - ansi.StringWidth(badge) - 1
-		for i, name := range names {
-			names[i] = ansi.Truncate(name, available, "…")
+		mark := ""
+		if rx.Mine {
+			mark = "✓ "
 		}
-		first := true
 		for {
+			icon := m.reactionIcon(rx.Emoji)
+			label := oneLine(m.reactionLabel(rx.Emoji))
+			// One terminal row is enough for a full-resolution reaction icon.
+			if len(icon) > 0 && m.cell.w > 0 && !m.blocks {
+				label = ""
+			}
+			label = ansi.Truncate(label, max(4, (w-9)/2), "…")
+			badge := gold("[" + mark + label + count + "]")
+			if len(icon) > 0 {
+				if label != "" {
+					label = " " + label
+				}
+				badge = gold(mark) + icon[0] + gold(label+count)
+			}
+			bw := m.lineWidth(badge)
+			available := max(1, w-3-left-bw)
 			part := badge
 			if len(names) > 0 {
-				n := 1
-				for n < len(names) && ansi.StringWidth(strings.Join(names[:n+1], "、")) <= available {
-					n++
+				group := ansi.Truncate(names[0], available, "…")
+				names = names[1:]
+				for len(names) > 0 && ansi.StringWidth(group+"、"+names[0]) <= available {
+					group += "、" + names[0]
+					names = names[1:]
 				}
-				part += " " + sky(strings.Join(names[:n], "、"))
-				names = names[n:]
+				part += " " + sky(group)
 			}
-			if !first || ansi.StringWidth(row)+2+ansi.StringWidth(part) > w-2 {
+			width := m.lineWidth(part)
+			if x > left && x+2+width > w-2 {
 				flush()
 			}
-			if row != bodyIndent {
-				row += "  "
+			if x > left {
+				x += 2
 			}
-			x := ansi.StringWidth(row)
-			links[len(lines)] = append(links[len(lines)], region{image.Rect(x, 0, x+ansi.StringWidth(badge), 1), target{msg.ID, 0, "rx:" + rx.Emoji}})
-			row += part
-			first = false
+			for j := 0; j < max(1, len(icon)); j++ {
+				if len(row) <= j {
+					row = append(row, "")
+				}
+				text := part
+				if j > 0 {
+					text = icon[j]
+				}
+				row[j] += strings.Repeat(" ", max(0, x-m.lineWidth(row[j]))) + text
+				y := len(lines) + j
+				hitWidth := bw
+				if j > 0 {
+					hitWidth = m.lineWidth(text)
+				}
+				links[y] = append(links[y], region{image.Rect(x, 0, x+hitWidth, 1), target{msg.ID, 0, "rx:" + rx.Emoji}})
+			}
+			x += width
 			if len(names) == 0 {
 				break
 			}
+			flush()
 		}
 	}
 	flush()

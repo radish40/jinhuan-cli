@@ -285,19 +285,31 @@ func (m *model) stickerExt(key string) string {
 }
 func (s *session) platformPicture(k, ext string) picture {
 	p := picture{url: k, err: fmt.Errorf("站点未提供预览，仍可使用表情代码")}
-	if s == nil || !platformKey.MatchString(k) {
+	if s == nil || !reactionImageKey(k) {
 		return p
 	}
-	if im := s.disk.image(k); im != nil {
-		return picture{url: k, img: im}
-	}
-	p = s.fetchPlatformPicture(k, ext)
-	s.disk.storeImage(k, p.img)
-	return p
+	v, _, _ := s.stickerLoads.Do(k, func() (any, error) {
+		if im := s.disk.image(k); im != nil {
+			return picture{url: k, img: im}, nil
+		}
+		pic := s.fetchPlatformPicture(k, ext)
+		s.disk.storeImage(k, pic.img)
+		return pic, nil
+	})
+	return v.(picture)
 }
 func (s *session) fetchPlatformPicture(k, ext string) picture {
 	p := picture{url: k, err: fmt.Errorf("站点未提供预览，仍可使用表情代码")}
 	pack, name, _ := strings.Cut(k, ":")
+	if icon := reactionIcons[k]; icon != "" {
+		var b []byte
+		if s.stickerResource("raw", "/emoji/"+icon+".png", &b) == nil {
+			if f, e := preparePaste(b); e == nil {
+				return picture{url: k, img: f.thumb.img}
+			}
+		}
+		return p
+	}
 	base := "/stickers/" + pack + "/"
 	if pack == "heartgif" || pack == "touhou" {
 		var b []byte

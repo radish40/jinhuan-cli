@@ -182,6 +182,9 @@ func (m *model) mutate(msg message, op, value string) tea.Cmd {
 			m.usedEmoji(value)
 		}
 		m.finish("已更新")
+		if op == "reactions" {
+			return m.images()
+		}
 		return m.loadResponders()
 	}
 	if m.dm != nil {

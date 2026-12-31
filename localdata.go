@@ -142,7 +142,8 @@ func (s *session) catalog(force bool) *emojiCatalog {
 	if !force && json.Unmarshal(s.disk.read("catalog", "json", 12*time.Hour), &c) == nil && len(c.Groups) > 0 {
 		return &c
 	}
-	fresh := s.loadEmoji()
+	result, _, _ := s.stickerLoads.Do("catalog", func() (any, error) { return s.loadEmoji(), nil })
+	fresh := result.(*emojiCatalog)
 	if fresh.Partial {
 		if json.Unmarshal(s.disk.read("catalog", "json", 30*24*time.Hour), &c) == nil && len(c.Groups) > 0 {
 			c.Partial = true
@@ -154,6 +155,11 @@ func (s *session) catalog(force bool) *emojiCatalog {
 	return fresh
 }
 func (s *session) savedThumb(url string) image.Image {
+	v, _, _ := s.stickerLoads.Do("saved:"+url, func() (any, error) { return s.loadSavedThumb(url), nil })
+	im, _ := v.(image.Image)
+	return im
+}
+func (s *session) loadSavedThumb(url string) image.Image {
 	key := "saved:" + url
 	if im := s.disk.image(key); im != nil {
 		return im
@@ -237,20 +243,23 @@ func clearFiles(dir string) error {
 
 var tempCacheName = regexp.MustCompile(`^\.sticker-[0-9]+$`)
 
-// One background fetch at a time so the open page stays responsive.
+// Bound background transfers independently from visible page loads.
+const stickerWorkers = 4
+
 type packDownload struct {
-	automatic    bool
-	keys         []string
-	done, failed int
+	automatic          bool
+	keys               []string
+	done, failed, hits int
 }
 type packProgress struct {
-	job          *packDownload
-	done, failed int
+	job                *packDownload
+	done, failed, hits int
 }
 
 func (m *model) cachePack() tea.Cmd {
 	if m.preload != nil {
 		m.preload = nil
+		m.cacheReport = "缓存已停止"
 		m.page.info = "已停止缓存，已下载的表情会保留"
 		return nil
 	}
@@ -277,7 +286,8 @@ func (m *model) nextSticker() tea.Cmd {
 	}
 	if job.done == len(job.keys) {
 		m.preload = nil
-		result := fmt.Sprintf("已缓存 %d 张，失败 %d 张", job.done-job.failed, job.failed)
+		result := fmt.Sprintf("已缓存 %d 张，本地 %d 张，失败 %d 张", job.done-job.failed, job.hits, job.failed)
+		m.cacheReport = fmt.Sprintf("缓存 %d/%d · 失败 %d", job.done-job.failed, job.done, job.failed)
 		if m.page != nil && m.page.pack != nil {
 			m.page.info = result
 		} else if !job.automatic {
@@ -286,7 +296,7 @@ func (m *model) nextSticker() tea.Cmd {
 		return nil
 	}
 	// Batch disk hits to avoid redrawing the conversation for every item.
-	keys := job.keys[job.done:min(job.done+16, len(job.keys))]
+	keys := job.keys[job.done:min(job.done+64, len(job.keys))]
 	exts := make([]string, len(keys))
 	for i, k := range keys {
 		exts[i] = m.stickerExt(k)
@@ -296,29 +306,45 @@ func (m *model) nextSticker() tea.Cmd {
 	}
 	return func() tea.Msg {
 		progress := packProgress{job: job}
+		var wg sync.WaitGroup
+		var failed [stickerWorkers]bool
+		pending := 0
 		for i, k := range keys {
 			if s.ctx.Err() != nil {
 				break
 			}
 			progress.done++
 			if exts[i] == "skip" {
+				progress.failed++
 				continue
 			}
 			path := s.disk.path(k, "png")
-			if st, e := os.Stat(path); e == nil && st.Mode().IsRegular() && st.Size() > 0 && time.Since(st.ModTime()) < 30*24*time.Hour {
+			if st, e := os.Lstat(path); e == nil && st.Mode().IsRegular() && st.Size() > 0 && time.Since(st.ModTime()) < 30*24*time.Hour {
+				progress.hits++
 				continue
 			}
-			var img image.Image
-			if url, saved := strings.CutPrefix(k, "saved:"); saved {
-				img = s.savedThumb(url)
-			} else {
-				img = s.platformPicture(k, exts[i]).img
+			slot := pending
+			pending++
+			wg.Go(func() {
+				var img image.Image
+				if url, saved := strings.CutPrefix(k, "saved:"); saved {
+					img = s.savedThumb(url)
+				} else {
+					img = s.platformPicture(k, exts[i]).img
+				}
+				if _, err := os.Stat(path); err != nil || img == nil {
+					failed[slot] = true
+				}
+			})
+			if pending == stickerWorkers {
+				break
 			}
-			if _, err := os.Stat(path); err != nil || img == nil {
+		}
+		wg.Wait()
+		for _, bad := range failed {
+			if bad {
 				progress.failed++
 			}
-			// A cache miss yields to navigation and the stop button.
-			break
 		}
 		return progress
 	}

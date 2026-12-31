@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"slices"
 	"strings"
+	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -27,7 +28,12 @@ type packRow struct {
 	first, end, y, height int
 	sheet                 picture
 }
+type packDiskPage struct {
+	grid *packGrid
+	hits []packReady
+}
 type packGrid struct {
+	checked           map[string]bool
 	category          string
 	msg               message
 	keys              []string
@@ -115,6 +121,39 @@ func (m *model) loadPack(g *packGrid) tea.Cmd {
 		c.fetching = map[string]bool{}
 		c.data = map[string]image.Image{}
 	}
+	// Disk hits on the current page should never queue behind slow network misses.
+	if m.s != nil && m.s.disk != nil {
+		if g.checked == nil {
+			g.checked = map[string]bool{}
+		}
+		var keys []string
+		for _, r := range g.visible() {
+			for _, k := range g.keys[r.first:r.end] {
+				if !g.checked[k] && platformKey.MatchString(k) && (!m.masked || g.revealed[k]) && m.packImage(k) == nil && !c.fetching[k] {
+					g.checked[k] = true
+					keys = append(keys, k)
+				}
+			}
+		}
+		if len(keys) > 0 {
+			disk := m.s.disk
+			return func() tea.Msg {
+				v := packDiskPage{grid: g, hits: make([]packReady, len(keys))}
+				var wg sync.WaitGroup
+				for lane := range min(stickerWorkers, len(keys)) {
+					wg.Go(func() {
+						for i := lane; i < len(keys); i += stickerWorkers {
+							k := keys[i]
+							v.hits[i] = packReady{k, packThumbnail(disk.image(k))}
+						}
+					})
+				}
+				wg.Wait()
+				v.hits = slices.DeleteFunc(v.hits, func(hit packReady) bool { return hit.img == nil })
+				return v
+			}
+		}
+	}
 	var jobs []tea.Cmd
 	for _, row := range g.visible() {
 		for _, k := range g.keys[row.first:row.end] {
@@ -126,19 +165,46 @@ func (m *model) loadPack(g *packGrid) tea.Cmd {
 			}
 			c.fetching[k] = true
 			s, ext := m.s, m.stickerExt(k)
-			jobs = append(jobs, func() tea.Msg { return packReady{k, s.platformPicture(k, ext).img} })
+			jobs = append(jobs, func() tea.Msg { return packReady{k, packThumbnail(s.platformPicture(k, ext).img)} })
 		}
 	}
 	return tea.Batch(jobs...)
 }
-func (m *model) packLoaded(v packReady) tea.Cmd {
-	c := &m.packCache
-	delete(c.fetching, v.key)
-	if v.img != nil {
-		size := func(im image.Image) int { b := im.Bounds(); return b.Dx() * b.Dy() * 4 }
-		if b := v.img.Bounds(); b.Dx() > 256 || b.Dy() > 256 {
-			v.img = imaging.Fit(v.img, 256, 256, imaging.Linear)
+func (m *model) applyPackDisk(v packDiskPage) tea.Cmd {
+	for p := m.page; p != nil; p = p.back {
+		if p.pack != v.grid {
+			continue
 		}
+		for _, hit := range v.hits {
+			m.packCache.put(hit)
+			for preview := m.page; preview != p; preview = preview.back {
+				if preview.previewKey == hit.key {
+					preview.image = &picture{img: hit.img}
+					preview.info = ""
+				}
+			}
+		}
+		rows := v.grid.visible()
+		for i := range rows {
+			rows[i].sheet = picture{}
+		}
+		return m.loadPack(v.grid)
+	}
+	return nil
+}
+
+// Resize outside the UI loop, once per image.
+func packThumbnail(im image.Image) image.Image {
+	if im != nil {
+		if b := im.Bounds(); b.Dx() > 256 || b.Dy() > 256 {
+			return imaging.Fit(im, 256, 256, imaging.Linear)
+		}
+	}
+	return im
+}
+func (c *packPictures) put(v packReady) {
+	if v.img != nil && c.data[v.key] == nil {
+		size := func(im image.Image) int { b := im.Bounds(); return b.Dx() * b.Dy() * 4 }
 		c.data[v.key] = v.img
 		c.order = append(c.order, v.key)
 		c.bytes += size(v.img)
@@ -148,6 +214,14 @@ func (m *model) packLoaded(v packReady) tea.Cmd {
 			c.bytes -= size(c.data[k])
 			delete(c.data, k)
 		}
+	}
+}
+func (m *model) packLoaded(v packReady) tea.Cmd {
+	c := &m.packCache
+	delete(c.fetching, v.key)
+	c.put(v)
+	if old := m.cache[v.key]; old != nil && old.err != nil && v.img != nil {
+		m.cache[v.key] = &picture{url: v.key, img: v.img}
 	}
 	for p := m.page; p != nil; p = p.back {
 		if p.previewKey == v.key {
@@ -340,14 +414,19 @@ func (m *model) packView(p *panel) []string {
 	lines[h-1] = muted(" Tab 换分类  A/D 翻页  右键预览  P 置顶  R 重试")
 	if m.s != nil && m.s.disk != nil && (m.preload != nil || slices.ContainsFunc(g.keys, platformKey.MatchString)) {
 		label := "[缓存整包]"
+		if m.preload == nil && m.cacheReport != "" {
+			lines[h-1] = muted(" " + m.cacheReport)
+		}
 		if job := m.preload; job != nil {
 			label = fmt.Sprintf("[停止缓存 %d/%d]", job.done, len(job.keys))
+			lines[h-1] = muted(fmt.Sprintf(" 本地 %d · 失败 %d", job.hits, job.failed))
 		}
 		x := m.w - 1 - ansi.StringWidth(label)
 		lines[h-1] = fit(lines[h-1], x) + sky(label)
 		g.buttons = append(g.buttons, region{image.Rect(x, h-1, m.w-1, h), target{action: "cache"}})
+	} else if m.s != nil && m.s.disk == nil {
+		lines[h-1] = muted(" 仅内存缓存 · 未启用磁盘预加载")
 	}
-
 	return lines
 }
 

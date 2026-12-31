@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.5"
+const version = "0.20.6"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -41,6 +41,7 @@ type room struct {
 	since           int64
 }
 type model struct {
+	rainbow rainbowState
 	loginPrefs
 	linkJobs, reactionJobs int
 	dmState
@@ -51,6 +52,7 @@ type model struct {
 	terminalDark      bool
 	stickerGeneration int
 	preload           *packDownload
+	cacheReport       string
 	maintenance
 	player                  *player
 	bot, botManage          bool
@@ -314,7 +316,7 @@ func (m *model) images() tea.Cmd {
 			}
 			m.cache[u] = &picture{url: u}
 			m.active++
-			if platformKey.MatchString(u) {
+			if reactionImageKey(u) {
 				s, ext := m.s, m.stickerExt(u)
 				cmds = append(cmds, func() tea.Msg { return s.platformPicture(u, ext) })
 			} else {
@@ -511,7 +513,7 @@ func (m *model) submit() tea.Cmd {
 		return result
 	}
 }
-func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
+func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 	if m.switching {
 		switch raw.(type) {
 		case swapResult, tea.WindowSizeMsg, *reactionResult:
@@ -592,7 +594,10 @@ func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		v.job.done += v.done
 		v.job.failed += v.failed
+		v.job.hits += v.hits
 		return m, m.nextSticker()
+	case packDiskPage:
+		return m, m.applyPackDisk(v)
 	case packReady:
 		return m, m.packLoaded(v)
 	case stickerSync:

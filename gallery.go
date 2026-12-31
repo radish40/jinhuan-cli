@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -193,11 +194,24 @@ func (m *model) preview(pic media, w, h int) []string {
 	return detail.lines(w, h)
 }
 func (m *model) lineWidth(row string) int {
-	var idx, offset int
-	if _, err := fmt.Sscanf(row, "\x00%d/%d", &idx, &offset); err == nil && idx >= 0 && idx < len(m.frames) {
-		return m.frames[idx].cols
+	// Mixed rows can contain text and several reserved Sixel images.
+	width := 0
+	for {
+		before, rest, found := strings.Cut(row, "\x00")
+		width += ansi.StringWidth(before)
+		if !found {
+			return width
+		}
+		token, tail, ok := strings.Cut(rest, ";")
+		if !ok {
+			return width
+		}
+		var idx, offset int
+		if _, err := fmt.Sscanf(token, "%d/%d", &idx, &offset); err == nil && idx >= 0 && idx < len(m.frames) {
+			width += m.frames[idx].cols
+		}
+		row = tail
 	}
-	return ansi.StringWidth(row)
 }
 func (m *model) tools(count int, pic media, viewOnly bool) string {
 	bar := " "

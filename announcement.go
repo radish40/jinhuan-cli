@@ -13,11 +13,17 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"私信分行显示联系人、时间和摘要",
-	"标明已读、未读条数和静音状态",
-	"点击任一行即可进入会话",
+	"表情回应显示小图和回应者昵称",
+	"表情页优先读取本机缓存",
+	"后台并发补图，显示进度和失败数",
+	"输入彩虹动效可在 /theme 关闭",
 }
 var releaseHistory = [][]string{
+	{"v0.20.5",
+		"私信分行显示联系人、时间和摘要",
+		"标明已读、未读条数和静音状态",
+		"点击任一行即可进入会话",
+	},
 	{"v0.20.4",
 		"linux.do 及其图床不再请求预览",
 		"保留原网址，右键可复制或打开",
