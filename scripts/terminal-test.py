@@ -56,6 +56,13 @@ def find(label):
     raise AssertionError("Missing " + label)
 
 
+def confirm():
+    cancel = find("> 取消")
+    if rows.get(cancel + 1) != "确认":
+        raise AssertionError("Expected a confirmation action below cancel")
+    click(4, cancel + 1)
+
+
 def choose(label, x=4):
     # Scroll the menu itself when the option is outside the visible rows.
     for _ in range(36):
@@ -178,10 +185,10 @@ with tempfile.TemporaryDirectory() as config:
         find("实名投票")
         choose("确认发布")
         choose("逛公园")
-        click(4, find("[关闭] [返回]") + 3)
+        confirm()
         find("1 票")
         choose("结束活动")
-        click(4, find("[关闭] [返回]") + 3)
+        confirm()
         find("已提前结束")
         for _ in range(3):
             send("q")
@@ -191,7 +198,7 @@ with tempfile.TemporaryDirectory() as config:
         choose("常驻星匣")
         click(4, find("[关闭] [返回]") + 2)
         choose("抽 1 张")
-        click(4, find("[关闭] [返回]") + 3)
+        confirm()
         find("已支付 100")
         choose("我的记录")
         find("100 D币")
