@@ -43,11 +43,14 @@ func choose(t *testing.T, m *model, label string) {
 				m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelDown, Y: m.panelTop() + 2})
 				m.View()
 			}
-			for i < m.page.top {
+			for m.page.inbox == nil && i < m.page.top || m.page.inbox != nil && i >= m.page.inbox.first && i < m.page.top+m.page.inbox.first {
 				m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelUp, Y: m.panelTop() + 2})
 				m.View()
 			}
 			y := m.panelTop() + i - m.page.top + m.listStart(m.page)
+			if m.page.inbox != nil {
+				y = m.panelTop() + m.page.inbox.row(m.page, i)
+			}
 			for _, a := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
 				_, cmd := m.Update(tea.MouseMsg{Action: a, Button: tea.MouseButtonLeft, X: 3, Y: y})
 				runCmd(t, m, cmd)

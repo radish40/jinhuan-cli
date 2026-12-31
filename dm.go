@@ -17,6 +17,7 @@ type dmThread struct {
 	PeerID            int    `json:"peer_id"`
 	Username          string `json:"peer_username"`
 	Name              string `json:"peer_name"`
+	LastAt            int64  `json:"last_at"`
 	Last              string `json:"last_body"`
 	Sender            int    `json:"last_sender"`
 }
@@ -68,24 +69,7 @@ func (m *model) dmInbox() tea.Cmd {
 	var list dmList
 	return m.request("GET", "/api/dm/threads", nil, &list, func() tea.Cmd {
 		m.setInbox(list.Threads)
-		p := m.show("私信 · 最近会话")
-		p.add("新私信 · 搜索昵称或账号", m.newDMSearch)
-		if m.dm != nil {
-			p.add("返回群聊", func() tea.Cmd { return m.switchRoom(m.g, false) })
-		}
-		for _, d := range list.Threads {
-			label := d.peer().label()
-			if d.Muted != 0 {
-				label = "静音 · " + label
-			}
-			if d.Unread > 0 {
-				label = fmt.Sprintf("[%d] ", d.Unread) + label
-			}
-			p.add(label+"  "+strings.Join(strings.Fields(d.Last), " "), func() tea.Cmd { return m.openDM(d) })
-		}
-		if len(list.Threads) == 0 {
-			p.info = "还没有私信，搜索联系人开始聊天"
-		}
+		m.fillInbox(m.show("私信"), list.Threads)
 		return nil
 	})
 }
@@ -97,6 +81,11 @@ func (m *model) openDM(d dmThread) tea.Cmd {
 }
 func (m *model) setInbox(list []dmThread) {
 	m.inbox = list
+	for p := m.page; p != nil; p = p.back {
+		if p.inbox != nil {
+			m.fillInbox(p, list)
+		}
+	}
 	m.inboxAt = time.Now()
 	m.dmEpoch++
 }
@@ -316,7 +305,7 @@ func (m *model) dmPreview(lines []string, top int) {
 			}
 		}
 	}
-	body := strings.Join(strings.Fields(simple(d.Last)), " ")
+	body := d.snippet()
 	if d.Sender != d.PeerID || body == "" {
 		body = "点击查看未读私信"
 	}

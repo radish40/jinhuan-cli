@@ -18,6 +18,7 @@ type option struct {
 	run   func() tea.Cmd
 }
 type panel struct {
+	inbox       *inboxMenu
 	compact     bool
 	question    bool
 	questionTop int
@@ -191,6 +192,9 @@ func (p *panel) moveList(key string, n int) {
 	}
 }
 func (m *model) listHeight(p *panel) int {
+	if p.inbox != nil {
+		return p.inbox.first + p.inbox.capacity(m.panelHeight(p))
+	}
 	if p.compact {
 		return len(p.rows)
 	}
@@ -198,6 +202,9 @@ func (m *model) listHeight(p *panel) int {
 }
 func (m *model) panelRows() []string {
 	p := m.page
+	if p.inbox != nil {
+		return m.inboxRows(p)
+	}
 	if p.pack != nil {
 		return m.packView(p)
 	}
@@ -369,7 +376,26 @@ func (m *model) panelKey(k tea.KeyMsg) tea.Cmd {
 	case "q", "left":
 		return m.backPanel()
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-		p.moveList(key, m.listHeight(p))
+		if p.inbox != nil {
+			n := p.inbox.capacity(m.panelHeight(p))
+			switch key {
+			case "up", "k":
+				p.pick--
+			case "down", "j":
+				p.pick++
+			case "home":
+				p.pick, p.top = 0, 0
+			case "end":
+				p.pick = len(p.rows) - 1
+			case "pgup":
+				p.pick -= n
+			case "pgdown":
+				p.pick += n
+			}
+			p.pick = max(0, min(p.pick, len(p.rows)-1))
+		} else {
+			p.moveList(key, m.listHeight(p))
+		}
 	case "enter", "right":
 		if p.actionable(p.pick) {
 			return p.rows[p.pick].run()
@@ -441,6 +467,14 @@ func (m *model) panelMouse(v tea.MouseMsg) tea.Cmd {
 			return m.backPanel()
 		}
 		i := v.Y - start + p.top
+		if s := p.inbox; s != nil {
+			i = s.index(p, v.Y)
+			if v.Y >= 2 && v.Y < m.panelHeight(p)-1 && p.actionable(i) && i < s.first+p.top+s.capacity(m.panelHeight(p)) {
+				p.pick = i
+				return p.rows[i].run()
+			}
+			return nil
+		}
 		if (p.field == nil || p.search != nil) && v.Y >= start && p.actionable(i) && v.Y < start+m.listHeight(p) && (p.search != nil || v.X < 2+ansi.StringWidth(simple(p.rows[i].label))) {
 			p.pick = i
 			return m.panelKey(tea.KeyMsg{Type: tea.KeyEnter})

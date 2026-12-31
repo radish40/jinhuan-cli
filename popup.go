@@ -18,6 +18,11 @@ func (m *model) panelHeight(p *panel) int {
 	if !m.popup(p) {
 		return m.h
 	}
+	if s := p.inbox; s != nil {
+		base := 4 + s.first
+		n := min(max(1, len(s.threads)), max(1, (m.h/2-base)/2))
+		return base + 2*n
+	}
 	if p.compact {
 		height := m.listStart(p) + len(p.rows)
 		if p.info != "" || m.pending {

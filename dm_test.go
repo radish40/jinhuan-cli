@@ -115,7 +115,10 @@ func TestLocalDM(t *testing.T) {
 	}
 	a.View()
 	runCmd(t, a, clickAt(a, findButton(t, a, "dmInbox", 0, 0)))
-	choose(t, a, "[1] 静音")
+	if frame := ansi.Strip(a.View()); !strings.Contains(frame, "未读 1 条") || !strings.Contains(frame, "静音私信") || a.inbox[0].LastAt == 0 {
+		t.Fatal(frame)
+	}
+	choose(t, a, a.inbox[0].peer().label())
 	if a.input.Value() != "私信草稿" {
 		t.Fatal(a.View())
 	}
@@ -320,5 +323,66 @@ func TestDMExactSender(t *testing.T) {
 	runCmd(t, m, m.dmFromSender(user{Username: "ann"}))
 	if m.dm == nil || m.dm.PeerID != 14 {
 		t.Fatal("selected fuzzy result", m.dm)
+	}
+}
+
+func TestDMInboxLayout(t *testing.T) {
+	m := newModel(context.Background(), defaultSite, "demo")
+	m.w, m.h = 62, 32
+	now := time.Now()
+	list := []dmThread{
+		{ID: 1, PeerID: 8, Name: "白鸟", LastAt: now.Unix(), Sender: 8, Unread: 3, Last: "明天\n再聊"},
+		{ID: 2, PeerID: 9, Name: "小夏", LastAt: now.AddDate(0, 0, -1).Unix(), Sender: 1, Last: "[heartgif:heartgif_061]"},
+		{ID: 3, PeerID: 10, Name: "星辰", LastAt: now.Unix(), Sender: 10, Muted: 1, Unread: 2, Last: strings.Repeat("很长", 40)},
+	}
+	p := m.show("私信")
+	m.fillInbox(p, list)
+	frame := ansi.Strip(strings.Join(m.panelRows(), "\n"))
+	t.Log(frame)
+	for _, want := range []string{"3 个会话 · 3 条未读", "明天 再聊", "我：[表情]", "已读", "未读 3 条", "静音", "未读 2 条", messageTime(now.AddDate(0, 0, -1), now)} {
+		if !strings.Contains(frame, want) {
+			t.Fatal(want, frame)
+		}
+	}
+	if strings.Contains(frame, "heartgif") {
+		t.Fatal(frame)
+	}
+	for _, wh := range [][2]int{{38, 10}, {50, 18}, {96, 40}} {
+		m.w, m.h = wh[0], wh[1]
+		m.panelKey(tea.KeyMsg{Type: tea.KeyEnd})
+		rows := m.panelRows()
+		if len(rows) != m.panelHeight(p) || !strings.Contains(ansi.Strip(rows[len(rows)-2]), "未读 2 条") {
+			t.Fatal(rows)
+		}
+		for _, row := range rows {
+			if ansi.StringWidth(row) >= m.w {
+				t.Fatal(row)
+			}
+		}
+		i := len(p.rows) - 1
+		hit := 0
+		p.rows[i].run = func() tea.Cmd { hit++; return nil }
+		for delta := range 2 {
+			y := m.panelTop() + p.inbox.row(p, i) + delta
+			for _, action := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
+				m.popupMouse(tea.MouseMsg{X: m.w - 4, Y: y, Button: tea.MouseButtonLeft, Action: action})
+			}
+		}
+		if hit != 2 {
+			t.Fatal("wrong thread", hit)
+		}
+		m.panelKey(tea.KeyMsg{Type: tea.KeyHome})
+		if p.top != 0 || p.pick != 0 {
+			t.Fatal(p.top, p.pick)
+		}
+	}
+	p.pick = 2
+	m.setInbox([]dmThread{list[1], list[2], list[0]})
+	if p.pick != 1 || p.rows[1].label != "小夏" {
+		t.Fatal(p.pick, p.rows)
+	}
+	m.setInbox(nil)
+	if p.pick != 0 || !strings.Contains(m.View(), "暂无私信") {
+		t.Fatal(m.View())
 	}
 }
