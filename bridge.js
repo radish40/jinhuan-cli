@@ -65,19 +65,19 @@ async (origin, op, path, arg) => {
       const data = await res.json().catch(()=>({}))
       return {status:res.status,error:typeof data.error==='string'?data.error:'请求失败 HTTP '+res.status}
     }
-    if (op==='raw') {
+    if (op==='raw'||op==='image') {
       const blob=await res.blob()
       if(blob.size>20*1024*1024)return {error:'文件超过 20 MB'}
-      return ok(await new Promise((resolve,reject)=>{
-        const reader=new FileReader()
-        reader.onerror=reject
-        reader.onload=()=>resolve(reader.result.split(',')[1])
-        reader.readAsDataURL(blob)
-      }))
-    }
-    if (op==='image') {
-      const blob=await res.blob()
-      if(blob.size>20*1024*1024) return {error:'图片超过 20 MB'}
+      // Canvas encoding flattens animation. Pass original GIF bytes to Go.
+      if(op==='raw'||(await blob.slice(0,3).text())==='GIF'){
+        const data=await new Promise((resolve,reject)=>{
+          const reader=new FileReader()
+          reader.onerror=reject
+          reader.onload=()=>resolve(reader.result.split(',')[1])
+          reader.readAsDataURL(blob)
+        })
+        return ok(op==='raw'?data:{data})
+      }
       const bitmap=await createImageBitmap(blob)
       const scale=Math.min(1,1280/bitmap.width,1280/bitmap.height)
       const info=bitmap.width+'×'+bitmap.height+'  ·  '+blob.type.split('/').pop().toUpperCase()+'  ·  '+Math.ceil(blob.size/1024)+' KB'

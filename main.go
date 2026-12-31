@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.10"
+const version = "0.20.11"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -41,7 +41,11 @@ type room struct {
 	since           int64
 }
 type model struct {
-	rainbow rainbowState
+	gifTargets  map[target]*picture
+	gifViewport []*picture
+	rainbow     rainbowState
+	autoplay    map[*picture]*autoGIF
+	gifLoading  int
 	loginPrefs
 	linkJobs, reactionJobs int
 	dmState
@@ -508,12 +512,38 @@ func (m *model) submit() tea.Cmd {
 				item.C = 1
 			}
 			result.m.Media = append(result.m.Media, item)
-			result.demoPics[u] = &picture{img: img, info: imageInfo(img, format, len(a.data))}
+			p := &picture{url: u, img: img, info: imageInfo(img, format, len(a.data))}
+			if format == "gif" {
+				p.gifData = a.data
+				p.isGIF = true
+				result.m.Media[i].K = "g"
+			}
+			result.demoPics[u] = p
 		}
 		return result
 	}
 }
 func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
+	switch v := raw.(type) {
+	case gifReady:
+		m.gifLoading--
+		a := v.slot
+		if a.poster == nil {
+			return m, nil
+		}
+		if v.frames == nil {
+			a.poster.gifFailed = true
+			delete(m.autoplay, a.poster)
+			return m, nil
+		}
+		a.gif, a.ready = v.frames, true
+		return m, m.nextGIF(a)
+	case gifPulse:
+		if v.slot.generation == v.generation {
+			return m, m.nextGIF(v.slot)
+		}
+		return m, nil
+	}
 	if m.switching {
 		switch raw.(type) {
 		case swapResult, tea.WindowSizeMsg, *reactionResult:
@@ -847,6 +877,17 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.images()
 	case picture:
 		if _, requested := m.cache[v.url]; requested {
+			if len(v.gifData) > 0 {
+				total := len(v.gifData)
+				for _, p := range m.cache {
+					if p != nil {
+						total += len(p.gifData)
+					}
+				}
+				if total > 32<<20 {
+					v.gifData = nil
+				}
+			}
 			m.cache[v.url] = &v
 		}
 		m.active--

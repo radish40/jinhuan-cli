@@ -14,10 +14,10 @@ func (m *model) inlineMedia(t target) (media, bool) {
 		return media{}, false
 	}
 	pics := msg.pics()
-	if t.index >= len(pics) || pics[t.index].playURL() == "" {
+	if t.index >= len(pics) || m.detectGIF(pics[t.index]).playURL() == "" {
 		return media{}, false
 	}
-	return pics[t.index], true
+	return m.detectGIF(pics[t.index]), true
 }
 
 func (m *model) startPlayback(pic media, inline *target) tea.Cmd {
@@ -32,6 +32,11 @@ func (m *model) startPlayback(pic media, inline *target) tea.Cmd {
 }
 func (m *model) inlineControl(t target) tea.Cmd {
 	pic, ok := m.inlineMedia(t)
+	if ok {
+		if a := m.autoplay[m.cache[pic.U]]; a != nil && a.ready {
+			return m.controlGIF(a, t.action == "inlineStop")
+		}
+	}
 	if !ok || m.s == nil {
 		return nil
 	}

@@ -35,14 +35,16 @@ func imageInfo(img image.Image, format string, size int) string {
 }
 
 type picture struct {
-	frame         []byte
-	info          string
-	hd            *raster
-	url           string
-	img           image.Image
-	err           error
-	width, height int
-	rendered      []string
+	gifData          []byte
+	isGIF, gifFailed bool
+	frame            []byte
+	info             string
+	hd               *raster
+	url              string
+	img              image.Image
+	err              error
+	width, height    int
+	rendered         []string
 }
 
 func (p *picture) lines(w, h int) []string { return p.scaledLines(w, h, 1) }
@@ -133,6 +135,10 @@ func loadPicture(s *session, u string) tea.Cmd {
 				p.err = errors.New("图片无法解码或过大，请按 O 查看原图")
 			} else {
 				p.img, _, p.err = decodePreview(b)
+				if format == "gif" && p.err == nil {
+					p.isGIF = true
+					p.gifData = b
+				}
 				if p.err == nil && p.info == "" {
 					p.info = imageInfo(p.img, format, len(b))
 				}

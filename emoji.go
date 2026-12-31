@@ -326,9 +326,18 @@ func (s *session) fetchPlatformPicture(k, ext string) picture {
 		}
 		tried[suffix] = true
 		var b []byte
-		if s.stickerResource("raw", base+name+"."+suffix, &b) == nil {
+		if suffix == "gif" {
+			b = s.gifSticker(base + name + ".gif")
+		} else if s.stickerResource("raw", base+name+"."+suffix, &b) != nil {
+			continue
+		}
+		if len(b) > 0 {
 			if f, e := preparePaste(b); e == nil {
 				p.img = f.thumb.img
+				if suffix == "gif" {
+					p.gifData = b
+					p.isGIF = true
+				}
 				p.err = nil
 				break
 			}

@@ -158,10 +158,17 @@ func (m *model) currentPlaybackURL() string {
 	if m.index >= len(pics) || m.covered(msg.ID, m.index) {
 		return ""
 	}
-	return pics[m.index].playURL()
+	pic := pics[m.index]
+	if m.rawPhoto {
+		pic.U = pic.originalURL()
+	}
+	return m.detectGIF(pic).playURL()
 }
 func (m *model) playControl(key string) tea.Cmd {
 	url := m.currentPlaybackURL()
+	if a := m.autoplay[m.cache[url]]; key == "t" && a != nil && a.ready {
+		return m.controlGIF(a, false)
+	}
 	if url == "" || m.s == nil {
 		return nil
 	}
@@ -170,7 +177,11 @@ func (m *model) playControl(key string) tea.Cmd {
 		if key != "t" {
 			return nil
 		}
-		return m.startPlayback(m.room().messages[m.photoMessage()].pics()[m.index], nil)
+		pic := m.room().messages[m.photoMessage()].pics()[m.index]
+		if m.rawPhoto {
+			pic.U = pic.originalURL()
+		}
+		return m.startPlayback(m.detectGIF(pic), nil)
 	} else {
 		if p.decoder == nil && key != "t" {
 			return nil
@@ -325,6 +336,9 @@ func (p *player) label() string {
 }
 func (m *model) displayPicture(pic media) *picture {
 	if p := m.player; p != nil && p.inline == nil && p.url == pic.playURL() && p.picture != nil {
+		return p.picture
+	}
+	if p := m.autoPlayer(pic); p != nil && p.picture != nil {
 		return p.picture
 	}
 	return m.cache[pic.U]

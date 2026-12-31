@@ -494,6 +494,12 @@ func (m *model) feed(w, h, top int) []string {
 				}
 				if link.action == "photo" || link.action == "inlineFrame" {
 					m.chatRegions = append(m.chatRegions, link)
+					if p := m.gifTargets[link.target]; p != nil {
+						m.watchGIF(p)
+						delete(m.gifTargets, link.target)
+					}
+				} else if strings.HasPrefix(link.action, "sticker:") && (!m.masked || m.shown[link.target]) {
+					m.watchGIF(m.cache[strings.TrimPrefix(link.action, "sticker:")])
 				}
 			}
 		}
@@ -515,6 +521,7 @@ func (m *model) View() string {
 		m.rainbow.repaint = false
 		return m.animateFrame()
 	}
+	defer m.syncGIFs()
 	m.rainbow.frame = nil
 	m.frames = nil
 	m.rainbow.rows = m.rainbow.rows[:0]
@@ -780,6 +787,7 @@ func (m *model) viewer(msg message, pics []media) string {
 	if m.rawPhoto {
 		pic.U = pic.originalURL()
 	}
+	pic = m.detectGIF(pic)
 	author := msg.User.label()
 	album, pos := m.album()
 	caption := fmt.Sprintf(" %s预览  [%d/%d]  ·  %s  ·  #%d ", pic.kindLabel(), pos+1, len(album), simple(author), msg.ID)
@@ -788,6 +796,7 @@ func (m *model) viewer(msg message, pics []media) string {
 	body := []string{muted("[图片已遮罩 · 点击揭开]")}
 	if !m.covered(msg.ID, m.index) {
 		pic.B = 0
+		m.watchGIF(m.cache[pic.U])
 		body = m.preview(pic, w-10, h-7)
 	}
 	rows := h - 5
@@ -829,6 +838,8 @@ func (m *model) viewer(msg message, pics []media) string {
 	}
 	if m.player != nil {
 		info = m.player.label()
+	} else if a := m.autoPlayer(pic); a != nil {
+		info = a.label()
 	}
 	detail := between(" "+info, fmt.Sprintf("%s  %.0f%% ", protocol, max(1.0, m.scale)*100), w-5)
 	if m.status != "" {

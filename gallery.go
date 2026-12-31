@@ -226,7 +226,11 @@ func (m *model) tools(count int, pic media, viewOnly bool) string {
 	}
 	if pic.playURL() != "" {
 		title, sound := "T 播放", "N 开声"
-		if p := m.player; p != nil {
+		p := m.player
+		if p == nil {
+			p = m.autoPlayer(pic)
+		}
+		if p != nil {
 			if !p.paused {
 				title = "T 暂停"
 			}

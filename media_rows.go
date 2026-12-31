@@ -15,11 +15,15 @@ func (m *model) mediaRowsAt(id int, pics []media, offset, w, h int, lines []stri
 	left := len(bodyIndent)
 	x, top := left, len(lines)
 	for n, pic := range pics {
+		pic = m.detectGIF(pic)
 		idx := offset + n
 		covered := m.covered(id, idx)
 		video := !covered && pic.playURL() != ""
-		var playing *player
+		playing := m.autoPlayer(pic)
 		poster := m.cache[pic.U]
+		if playing != nil && playing.picture != nil {
+			poster = playing.picture
+		}
 		if p := m.player; p != nil && p.inline != nil && p.inline.id == id && p.inline.index == idx && p.url == pic.playURL() {
 			playing = p
 			if p.picture != nil {
@@ -36,6 +40,12 @@ func (m *model) mediaRowsAt(id int, pics []media, offset, w, h int, lines []stri
 		}
 		rows := []string{muted("[图片已遮罩 · 点击揭开]")}
 		if !covered {
+			if m.cache[pic.U] != nil && m.cache[pic.U].isGIF && !pic.video() && m.sendUI != nil {
+				if m.gifTargets == nil {
+					m.gifTargets = map[target]*picture{}
+				}
+				m.gifTargets[target{id, idx, action}] = m.cache[pic.U]
+			}
 			scale := 0.5
 			if pic.animated() {
 				scale = 1

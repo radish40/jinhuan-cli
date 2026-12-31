@@ -13,11 +13,17 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"群聊来源标记按发送端区分颜色",
-	"CLI 暗红，WEB 暗蓝，APP 暗紫",
-	"窄屏缩写也沿用对应颜色",
+	"消息和大图中的 GIF 自动播放",
+	"点击画面暂停，大图按 T 暂停",
+	"滚出屏幕或遮罩后停止刷新",
+	"修复网页登录后 GIF 变静态图",
 }
 var releaseHistory = [][]string{
+	{"v0.20.10",
+		"群聊来源标记按发送端区分颜色",
+		"CLI 暗红，WEB 暗蓝，APP 暗紫",
+		"窄屏缩写也沿用对应颜色",
+	},
 	{"v0.20.9",
 		"群聊时间旁显示对方公开的来源",
 		"窄屏简写为 (CLI) 等",
