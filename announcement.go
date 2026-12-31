@@ -13,12 +13,18 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"个人彩虹昵称替代全员动效",
-	"/theme 开启后随新群消息分享",
-	"互相可见需站点及新版 CLI 支持",
-	"来源标记可独立开启，默认关",
+	"群聊时间旁显示对方公开的来源",
+	"窄屏简写为 (CLI) 等",
+	"/theme 公开来源，默认关闭",
+	"需站点支持，旧消息不补标",
 }
 var releaseHistory = [][]string{
+	{"v0.20.8",
+		"个人彩虹昵称替代全员动效",
+		"/theme 开启后随新群消息分享",
+		"互相可见需站点及新版 CLI 支持",
+		"来源标记可独立开启，默认关",
+	},
 	{"v0.20.7",
 		"昵称彩虹动效默认关闭",
 		"输入 /theme 可单独开启昵称动效",

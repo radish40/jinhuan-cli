@@ -247,11 +247,31 @@ func (m *model) messageLines(msg message, w, h int, selected bool) ([]string, ma
 	if msg.Created > 0 {
 		stamp = gap + muted(messageTime(time.Unix(msg.Created, 0), time.Now()))
 	}
-	limit := min(44, w-left-2-ansi.StringWidth(stamp))
+	available := w - left - 2 - ansi.StringWidth(stamp)
 	handle := simple(msg.User.Username)
 	if handle == name {
 		handle = ""
 	}
+	// Prefer the short label to truncating an otherwise readable sender.
+	switch msg.ClientSource {
+	case "cli", "web", "app":
+		if m.showSenderMetadata(&msg) {
+			source := strings.ToUpper(msg.ClientSource)
+			label := "(Love from " + source + ")"
+			needed := ansi.StringWidth(name)
+			if handle != "" {
+				needed += 2 + ansi.StringWidth(handle)
+			}
+			if w < 58 || available-len(gap)-len(label) < min(44, needed) {
+				label = "(" + source + ")"
+			}
+			if available-len(gap)-len(label) >= min(8, needed) {
+				stamp = gap + muted(label) + stamp
+				available -= len(gap) + len(label)
+			}
+		}
+	}
+	limit := min(44, available)
 	nameWidth := limit
 	if handle != "" {
 		nameWidth = max(limit/2, limit-2-ansi.StringWidth(handle))

@@ -225,6 +225,28 @@ func TestLocalRainbowDelivery(t *testing.T) {
 			t.Fatalf("%s source=%s err=%v", tc.source, out.Message.ClientSource, err)
 		}
 	}
+	// Receiving a label does not require sharing one's own source.
+	h, e = b.s.read(8, 0, 0, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	found := map[string]int{}
+	for _, received := range h.Items {
+		if received.ID < msg.ID {
+			continue
+		}
+		lines, _, _ := b.block(received, 100, 20, false)
+		head := ansi.Strip(lines[0])
+		for _, source := range []string{"CLI", "WEB", "APP"} {
+			if strings.Contains(head, "(Love from "+source+")") {
+				found[source]++
+			}
+		}
+	}
+	if b.book.ShareSource || found["CLI"] != 2 || found["WEB"] != 1 || found["APP"] != 1 {
+		t.Fatalf("peer labels: %v", found)
+	}
+
 }
 
 func TestOnlyOptedInPeerAnimates(t *testing.T) {

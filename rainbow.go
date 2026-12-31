@@ -81,8 +81,13 @@ func (m *model) syncChatPresentation() {
 	}
 }
 
+func (m *model) showSenderMetadata(msg *message) bool {
+	return !msg.Deleted && msg.System == "" && msg.User.Anon == nil && m.dm == nil &&
+		(m.mode == "demo" || (m.g != 1 && m.abyssGroup() == nil))
+}
+
 func (m *model) hasRainbow(msg *message) bool {
-	if msg.Deleted || msg.System != "" || msg.User.Anon != nil || m.dm != nil || (m.mode != "demo" && (m.g == 1 || m.abyssGroup() != nil)) {
+	if !m.showSenderMetadata(msg) {
 		return false
 	}
 	if msg.Mine && (m.mode == "demo" || msg.ClientSource == "" && msg.CLIStyle == "") {
