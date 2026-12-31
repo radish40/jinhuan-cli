@@ -26,7 +26,7 @@ type linkResult struct {
 }
 
 var linkPattern = regexp.MustCompile("https?://[^\\s<>\\\"'`）)\\]】、，。；！？]+")
-var forumImage = regexp.MustCompile(`(^|\.)(linux\.do|ldstatic\.com)$`)
+var noPreviewHost = regexp.MustCompile(`(^|\.)(linux\.do|ldstatic\.com)$`)
 var publicName = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z][a-z0-9-]*\.?$`)
 var sharePatterns = []struct {
 	pattern *regexp.Regexp
@@ -44,6 +44,10 @@ var sharePatterns = []struct {
 func linkHost(host string) string {
 	return strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(host), "."), "www.")
 }
+func skipPreview(host string) bool {
+	return noPreviewHost.MatchString(strings.TrimSuffix(strings.ToLower(host), "."))
+}
+
 func parseLinks(msg message, site string) []linkCard {
 	if msg.Deleted || msg.Expired || msg.ID <= 0 || msg.System != "" || msg.hasPacket() || !strings.Contains(msg.Body, "://") {
 		return nil
@@ -55,7 +59,11 @@ func parseLinks(msg message, site string) []linkCard {
 	for _, raw := range linkPattern.FindAllString(msg.Body, -1) {
 		raw = strings.TrimRight(raw, ".,!;:")
 		u, e := url.Parse(raw)
-		if e != nil || len(raw) > 2048 || u.User != nil || u.Port() != "" || strings.Contains(raw, "\\") || simple(raw) != raw {
+		if e != nil || len(raw) > 2048 || u.User != nil || strings.Contains(raw, "\\") || simple(raw) != raw {
+			continue
+		}
+		// Match the site URL parser, which removes explicit default ports.
+		if port := u.Port(); port != "" && !(u.Scheme == "https" && port == "443" || u.Scheme == "http" && port == "80") {
 			continue
 		}
 		host := strings.ToLower(u.Hostname())
@@ -64,6 +72,9 @@ func parseLinks(msg message, site string) []linkCard {
 		}
 		u.Host = host
 		u.Fragment = ""
+		if u.Path == "" {
+			u.Path = "/"
+		}
 		key, family, kind := u.String(), "link", ""
 		if u.Scheme == "https" {
 			for _, p := range sharePatterns {
@@ -95,13 +106,18 @@ func parseLinks(msg message, site string) []linkCard {
 			idx := indices[family]
 			indices[family]++
 			base := fmt.Sprintf("/api/chat/messages/%d/preview", msg.ID)
-			switch family {
-			case "social":
+			// Preserve the server index and manual copy/open without creating
+			// preview endpoints or media for excluded links.
+			switch {
+			case skipPreview(host):
+			// Keep only the raw address for the message menu.
+			case family == "social":
+
 				card.title = kind + " 分享"
 				if kind != "TikTok" {
 					card.endpoint = fmt.Sprintf("%s?index=%d", base, idx)
 				}
-			case "bilibili":
+			case family == "bilibili":
 				card.title = "哔哩哔哩视频"
 				if host == "b23.tv" {
 					card.endpoint = fmt.Sprintf("%s/bilibili?index=%d", base, idx)
@@ -110,9 +126,6 @@ func parseLinks(msg message, site string) []linkCard {
 				}
 			default:
 				ext := strings.ToLower(path.Ext(u.Path))
-				if forumImage.MatchString(host) && (strings.HasPrefix(u.Path, "/uploads/") || strings.HasPrefix(u.Path, "/original/") || strings.HasPrefix(u.Path, "/optimized/")) && ext == "" {
-					ext = ".jpg"
-				}
 				switch ext {
 				case ".png", ".jpg", ".jpeg", ".gif", ".webp":
 					if u.Scheme == "https" {
@@ -215,7 +228,9 @@ func (card *linkCard) resolve(s *session) {
 		card.pictures = append(card.pictures, pic)
 	}
 	if len(card.pictures) == 0 && strings.HasPrefix(data.Image, "https://") {
-		card.pictures = []media{{U: data.Image, linked: true}}
+		if img, err := url.Parse(data.Image); err == nil && !skipPreview(img.Hostname()) {
+			card.pictures = []media{{U: data.Image, linked: true}}
+		}
 	}
 }
 
@@ -223,7 +238,7 @@ func (card *linkCard) resolve(s *session) {
 // previews and the original text used by copy/edit stay intact.
 func (msg message) foldedLink(line string) bool {
 	for _, card := range msg.links {
-		if !card.failed && strings.TrimSpace(line) == card.address {
+		if !card.failed && strings.TrimSpace(line) == card.address && !skipPreview(card.host) {
 			return true
 		}
 	}
@@ -250,8 +265,17 @@ func (m *model) previewLinks() tea.Cmd {
 		if len(cards) == 0 {
 			continue
 		}
+		preview := false
 		for _, card := range cards {
+			if skipPreview(card.host) {
+				msg.links = append(msg.links, card)
+				continue
+			}
+			preview = true
 			msg.links = append(msg.links, linkCard{address: card.address, host: card.host, title: "正在读取预览…"})
+		}
+		if !preview {
+			continue
 		}
 		s := m.s
 		result := linkResult{m.serial, msg.ID, msg.Body, cards}
@@ -269,6 +293,9 @@ func (m *model) previewLinks() tea.Cmd {
 func (m *model) showLinks(msg message, w, h int, lines []string, links map[int][]region) []string {
 	offset := len(msg.attachments())
 	for i, card := range msg.links {
+		if skipPreview(card.host) {
+			continue
+		}
 		width := max(8, w-len(bodyIndent)-4)
 		row := func(label string) {
 			links[len(lines)] = []region{{image.Rect(len(bodyIndent), 0, w-2, 1), target{msg.ID, i, "linkInfo"}}}

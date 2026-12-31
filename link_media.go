@@ -43,6 +43,9 @@ func externalMedia(parent context.Context, raw string) ([]byte, error) {
 			break
 		}
 		host := u.Hostname()
+		if skipPreview(host) {
+			return nil, errLinkMedia
+		}
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
 			break
@@ -97,13 +100,7 @@ func externalMedia(parent context.Context, raw string) ([]byte, error) {
 }
 func (s *session) mediaBytes(source string) ([]byte, error) {
 	if strings.HasPrefix(source, "https://") {
-		b, e := externalMedia(s.ctx, source)
-		if e != nil {
-			if u, err := url.Parse(source); err == nil && forumImage.MatchString(u.Hostname()) && u.User == nil && u.Port() == "" {
-				e = s.call("raw", "/ext?u="+url.QueryEscape(source), nil, &b)
-			}
-		}
-		return b, e
+		return externalMedia(s.ctx, source)
 	}
 	if !safeImage(source) && !previewMediaPath.MatchString(source) {
 		return nil, errLinkMedia

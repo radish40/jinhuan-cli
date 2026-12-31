@@ -229,3 +229,49 @@ func TestLinkCompactRetry(t *testing.T) {
 		t.Fatal("lost inline link")
 	}
 }
+
+func TestLinkNoPreviewHosts(t *testing.T) {
+	m := newPreviewTest(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.RequestURI)
+		w.WriteHeader(404)
+	})
+	for i, address := range []string{"https://linux.do/t/topic/12", "http://LINUX.DO./post", "https://www.linux.do:443/t/1", "https://img.linux.do/a.jpg", "https://linux.do/video.mp4", "https://cdn.ldstatic.com/original/blob", "https://ldstatic.com/a.gif"} {
+		msg := message{ID: i + 1, Body: address}
+		m.room().messages = []message{msg}
+		if cmd := m.previewLinks(); cmd != nil || m.linkJobs != 0 {
+			t.Fatalf("queued %s", address)
+		}
+		msg = m.room().messages[0]
+		if len(msg.links) != 1 || msg.links[0].endpoint != "" || len(msg.pics()) != 0 || msg.foldedLink(address) {
+			t.Fatalf("%+v", msg.links)
+		}
+		rows, _, _ := m.messageLines(msg, 96, 28, false)
+		frame := ansi.Strip(strings.Join(rows, "\n"))
+		if !strings.Contains(frame, address) || strings.Contains(frame, "│") || strings.Contains(frame, "预览") {
+			t.Fatal(frame)
+		}
+		m.linkInfo(msg.ID, 0)
+		if m.page == nil || len(m.page.rows) != 2 {
+			t.Fatal("manual actions missing")
+		}
+		m.page = nil
+	}
+	if skipPreview("notlinux.do") || skipPreview("linux.do.example.org") {
+		t.Fatal("unrelated domain blocked")
+	}
+}
+
+func TestLinkSkipKeepsServerIndex(t *testing.T) {
+	m := newPreviewTest(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI != "/api/chat/messages/9/preview/link?index=1" {
+			t.Errorf("wrong link requested %s", r.RequestURI)
+		}
+		json.NewEncoder(w).Encode(dict{"title": "另一个网站"})
+	})
+	m.room().merge([]message{{ID: 9, Body: "https://linux.do:443/t/123\nhttps://example.org/other"}})
+	runCmd(t, m, m.images())
+	frame := ansi.Strip(m.View())
+	if !strings.Contains(frame, "另一个网站") || !strings.Contains(frame, "https://linux.do:443/t/123") || strings.Count(frame, "linux.do") != 1 {
+		t.Fatal(frame)
+	}
+}
