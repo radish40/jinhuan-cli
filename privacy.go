@@ -90,6 +90,7 @@ func (m *model) toggleMask() tea.Cmd {
 		}
 	}
 	if m.masked {
+		m.closeDrop()
 		m.status = "图片遮罩已开 · 点击单张揭开"
 	} else {
 		m.status = "图片遮罩已关"

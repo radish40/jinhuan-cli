@@ -522,6 +522,7 @@ func (m *model) View() string {
 		return m.animateFrame()
 	}
 	defer m.syncGIFs()
+	defer m.syncDrops()
 	m.rainbow.frame = nil
 	m.frames = nil
 	m.rainbow.rows = m.rainbow.rows[:0]

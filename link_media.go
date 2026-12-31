@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -32,10 +33,21 @@ func publicMediaIP(a netip.Addr) bool {
 	return a.Is4() || netip.MustParsePrefix("2000::/3").Contains(a)
 }
 
+type publicRead int
+
+const (
+	externalImage publicRead = iota
+	siteHead
+	fileRange
+)
+
 // Pin every hop to the validated public address, including proxy CONNECT.
 // Use a separate transport without the login session, cookies or referrer.
 func externalMedia(parent context.Context, raw string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(parent, 18*time.Second)
+	return publicBytes(parent, raw, 20<<20, 18*time.Second, externalImage)
+}
+func publicBytes(parent context.Context, raw string, limit int, timeout time.Duration, mode publicRead) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	u, e := url.Parse(raw)
 	for hop := 0; hop < 4; hop++ {
@@ -43,7 +55,7 @@ func externalMedia(parent context.Context, raw string) ([]byte, error) {
 			break
 		}
 		host := u.Hostname()
-		if skipPreview(host) {
+		if skipPreview(host) || (strings.EqualFold(strings.TrimSuffix(host, "."), "drop.lafi.sh") && strings.HasPrefix(u.Path, "/f/")) {
 			return nil, errLinkMedia
 		}
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
@@ -76,6 +88,9 @@ func externalMedia(parent context.Context, raw string) ([]byte, error) {
 			tr.Proxy = http.ProxyURL(p)
 		}
 		req.Host = u.Host
+		if mode == fileRange {
+			req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", limit-1))
+		}
 		req.URL.Host = net.JoinHostPort(addr.String(), "443")
 		resp, err := tr.RoundTrip(req)
 		if err != nil {
@@ -83,15 +98,24 @@ func externalMedia(parent context.Context, raw string) ([]byte, error) {
 		}
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 			resp.Body.Close()
+			if mode != externalImage {
+				break
+			}
 			u, e = u.Parse(resp.Header.Get("Location"))
 			continue
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != 200 || resp.ContentLength > 20<<20 {
+		if resp.StatusCode != 200 && !(mode == fileRange && resp.StatusCode == 206) {
 			break
 		}
-		b, err := io.ReadAll(io.LimitReader(resp.Body, (20<<20)+1))
-		if err == nil && len(b) > 0 && len(b) <= 20<<20 {
+		if mode == siteHead {
+			return io.ReadAll(io.LimitReader(resp.Body, int64(limit)))
+		}
+		if resp.ContentLength > int64(limit) {
+			break
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+		if err == nil && len(b) > 0 && len(b) <= limit {
 			return b, nil
 		}
 		break
@@ -99,6 +123,14 @@ func externalMedia(parent context.Context, raw string) ([]byte, error) {
 	return nil, errLinkMedia
 }
 func (s *session) mediaBytes(source string) ([]byte, error) {
+	// Reauthorize playback or copying after the original was evicted.
+	if match := dropMediaKey.FindStringSubmatch(source); match != nil {
+		meta, err := s.openDrop(s.ctx, linkCard{endpoint: match[1], dropID: match[2]})
+		if err != nil {
+			return nil, err
+		}
+		return dropDownload(s.ctx, meta)
+	}
 	if strings.HasPrefix(source, "https://") {
 		return externalMedia(s.ctx, source)
 	}

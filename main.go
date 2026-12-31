@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.12"
+const version = "0.20.13"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -48,6 +48,7 @@ type model struct {
 	gifLoading  int
 	loginPrefs
 	linkJobs, reactionJobs int
+	dropJobs               map[string]*dropJob
 	dmState
 	bridge            *chatBridge
 	sendUI            func(tea.Msg)
@@ -313,6 +314,9 @@ func (m *model) images() tea.Cmd {
 		if m.active >= 3 || i >= urgent && m.active >= 2 {
 			break
 		}
+		if strings.HasPrefix(u, "drop:") {
+			continue
+		}
 		if _, ok := m.cache[u]; !ok {
 			if img := m.packCache.data[u]; img != nil {
 				m.cache[u] = &picture{url: u, img: img}
@@ -350,6 +354,7 @@ func (m *model) switchConversation(g int, bot bool, dm *dmThread) tea.Cmd {
 		return nil
 	}
 	m.stopBridge()
+	m.closeDrop()
 	m.stopPlayback()
 	m.remember()
 	m.room().draft = m.input.Value()
@@ -862,13 +867,19 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.images(), m.prefetchHistory())
 	case *reactionResult:
 		return m, m.applyResponders(v)
+	case dropResult:
+		return m, m.applyDrop(v)
 	case linkResult:
 		m.linkJobs--
 		if v.serial == m.serial && m.dm == nil && !m.book.NoLinks {
 			for i := range m.room().messages {
 				item := &m.room().messages[i]
 				if item.ID == v.id && item.Body == v.body && !item.Deleted {
-					for _, card := range v.cards {
+					for index, card := range v.cards {
+						if card.dropID != "" && index < len(item.links) && item.links[index].endpoint == card.endpoint {
+							v.cards[index] = item.links[index]
+							continue
+						}
 						for _, pic := range card.pictures {
 							if previewMediaPath.MatchString(pic.U) {
 								delete(m.cache, pic.U)
@@ -1277,6 +1288,10 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			}
 			if m.s != nil && pics[m.index].B == 0 {
 				u := pics[m.index].originalURL()
+				if match := dropMediaKey.FindStringSubmatch(u); match != nil {
+					m.closePhoto()
+					return m.confirmExternal("https://drop.lafi.sh/f/" + match[2])
+				}
 				if strings.HasPrefix(u, "https://") {
 					m.closePhoto()
 					return m.confirmExternal(u)

@@ -13,12 +13,18 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"预加载所有表情包和收藏缩略图",
-	"优先缓存正在浏览的表情分类",
-	"临时模式也预加载，退出后释放",
-	"翻页缓存不再限于 256 张",
+	"寄存柜图片随消息自动显示",
+	"视频显示封面，点击原位播放",
+	"文档限高预览，点正文翻页阅读",
+	"新增年度报告等站内页面预览",
 }
 var releaseHistory = [][]string{
+	{"v0.20.12",
+		"预加载所有表情包和收藏缩略图",
+		"优先缓存正在浏览的表情分类",
+		"临时模式也预加载，退出后释放",
+		"翻页缓存不再限于 256 张",
+	},
 	{"v0.20.11",
 		"消息和大图中的 GIF 自动播放",
 		"点击画面暂停，大图按 T 暂停",

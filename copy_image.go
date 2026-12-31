@@ -26,6 +26,10 @@ func (m *model) copyImage(msg message, index int, original bool) tea.Cmd {
 	}
 	s := m.s
 	var demo image.Image
+	var local []byte
+	if cached := m.cache[path]; cached != nil {
+		local = cached.dropData
+	}
 	if s == nil && m.cache[path] != nil {
 		demo = m.cache[path].img
 	}
@@ -33,7 +37,11 @@ func (m *model) copyImage(msg message, index int, original bool) tea.Cmd {
 	return m.work(func() error {
 		im := demo
 		if s != nil {
-			b, err := s.mediaBytes(path)
+			b := local
+			var err error
+			if len(b) == 0 {
+				b, err = s.mediaBytes(path)
+			}
 			if err != nil {
 				return err
 			}

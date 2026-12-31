@@ -16,6 +16,9 @@ import (
 // among web links. Build site media paths from message IDs and indices.
 type linkCard struct {
 	address, host, title, endpoint string
+	sitePage, dropID, detail       string
+	document                       string
+	opened                         bool
 	failed                         bool
 	pictures                       []media
 }
@@ -57,6 +60,7 @@ func parseLinks(msg message, site string) []linkCard {
 	seen := map[string]bool{}
 	indices := map[string]int{}
 	for _, raw := range linkPattern.FindAllString(msg.Body, -1) {
+		original := raw
 		raw = strings.TrimRight(raw, ".,!;:")
 		u, e := url.Parse(raw)
 		if e != nil || len(raw) > 2048 || u.User != nil || strings.Contains(raw, "\\") || simple(raw) != raw {
@@ -90,6 +94,16 @@ func parseLinks(msg message, site string) []linkCard {
 				}
 			}
 		}
+		dropID := ""
+		if strings.TrimSuffix(host, ".") == "drop.lafi.sh" && strings.HasPrefix(u.Path, "/f/") {
+			match := dropPath.FindStringSubmatch(u.EscapedPath())
+			if host != "drop.lafi.sh" || u.Scheme != "https" || match == nil || original != raw && !strings.HasSuffix(original, ";") {
+				continue
+			}
+			dropID = match[1]
+			key = "drop:" + dropID
+			family = "drop"
+		}
 		if seen[key] {
 			continue
 		}
@@ -99,6 +113,9 @@ func parseLinks(msg message, site string) []linkCard {
 			if u.Path == u.EscapedPath() && strings.HasPrefix(u.Path, "/img/") && safeImage(u.Path) && u.RawQuery == "" {
 				card.title = "站内图片"
 				card.pictures = []media{{U: u.Path, linked: true}}
+			} else if u.Scheme == "https" && sitePagePath.MatchString(u.EscapedPath()) {
+				card.sitePage = "https://" + origin.Hostname() + u.Path
+				card.title = sitePageTitle(u.Path)
 			} else {
 				continue
 			}
@@ -111,6 +128,10 @@ func parseLinks(msg message, site string) []linkCard {
 			switch {
 			case skipPreview(host):
 			// Keep only the raw address for the message menu.
+			case family == "drop":
+				card.dropID = dropID
+				card.title = "寄存柜文件 · " + dropID
+				card.endpoint = fmt.Sprintf("%s/drop?index=%d&file=%s", base, idx, dropID)
 			case family == "social":
 
 				card.title = kind + " 分享"
@@ -157,7 +178,11 @@ func parseLinks(msg message, site string) []linkCard {
 }
 func oneLine(s string) string { return strings.Join(strings.Fields(simple(s)), " ") }
 func (card *linkCard) resolve(s *session) {
-	if card.endpoint == "" {
+	if card.sitePage != "" {
+		card.resolveSite(s.ctx)
+		return
+	}
+	if card.endpoint == "" || card.dropID != "" {
 		return
 	}
 	var data struct {
@@ -267,7 +292,7 @@ func (m *model) previewLinks() tea.Cmd {
 		}
 		preview := false
 		for _, card := range cards {
-			if skipPreview(card.host) {
+			if skipPreview(card.host) || card.dropID != "" {
 				msg.links = append(msg.links, card)
 				continue
 			}
@@ -304,12 +329,35 @@ func (m *model) showLinks(msg message, w, h int, lines []string, links map[int][
 		if len(lines) > 0 && lines[len(lines)-1] != "" {
 			lines = append(lines, "")
 		}
-		row(sky("│ " + ansi.Truncate(card.title, width, "…")))
-		host := card.host
-		if len(host) > width {
-			host = "…" + host[len(host)-width+1:]
+		title := card.title
+		if card.dropID != "" && !card.opened && !m.masked {
+			title = "正在读取寄存柜文件…"
 		}
-		row(muted("│ " + host))
+		row(sky("│ " + ansi.Truncate(title, width, "…")))
+		host := card.host
+		if card.detail != "" {
+			host = card.detail + " · " + host
+		}
+		if card.sitePage != "" {
+			host = "站内 · " + host
+		}
+		row(muted("│ " + ansi.Truncate(host, width, "…")))
+		if card.dropID != "" {
+			links[len(lines)-1][0].action = "dropPreview"
+			links[len(lines)-2][0].action = "dropPreview"
+			if card.document != "" && !m.masked {
+				text := ansi.Hardwrap(strings.ToValidUTF8(card.document[:min(len(card.document), 2048)], ""), min(76, width), true)
+				parts := strings.Split(text, "\n")
+				count := min(len(parts), max(2, min(8, h/4)))
+				for j, s := range parts[:count] {
+					if j == count-1 && len(parts) > count {
+						s = ansi.Truncate(s, width-1, "") + "…"
+					}
+					row(muted("│ " + s))
+					links[len(lines)-1][0].action = "dropPreview"
+				}
+			}
+		}
 		if len(card.pictures) > 0 {
 			lines = m.mediaRowsAt(msg.ID, card.pictures, offset, w, h, lines, links)
 			offset += len(card.pictures)
@@ -364,6 +412,7 @@ func (m *model) toggleLinks() tea.Cmd {
 	m.book.NoLinks = !m.book.NoLinks
 	m.remember()
 	if m.book.NoLinks {
+		m.closeDrop()
 		for _, r := range m.rooms {
 			for i := range r.messages {
 				r.messages[i].links = nil

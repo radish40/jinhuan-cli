@@ -301,6 +301,8 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 				return m.voteExile(clicked.id, clicked.action == "exileYes")
 			case "linkInfo":
 				return m.linkInfo(clicked.id, clicked.index)
+			case "dropPreview":
+				return m.toggleDrop(clicked.id, clicked.index)
 			case "packet":
 				return m.openPacket(clicked.id)
 			case "polls", "rollcalls":

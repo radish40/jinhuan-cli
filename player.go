@@ -228,6 +228,10 @@ func (m *model) sampleVideo() tea.Cmd {
 		return p.schedule(delay)
 	}
 	s, ready, play, mute, seek := m.s, p.ready, !p.paused, p.muted, p.seek
+	var local []byte
+	if cached := m.cache[p.url]; cached != nil {
+		local = cached.dropData
+	}
 	replay := p.ended && play
 	p.changed = false
 	p.busy = true
@@ -247,8 +251,10 @@ func (m *model) sampleVideo() tea.Cmd {
 	return func() tea.Msg {
 		result := clipResult{p: p}
 		if !ready {
-			var b []byte
-			b, result.err = s.mediaBytes(p.url)
+			b := local
+			if len(b) == 0 {
+				b, result.err = s.mediaBytes(p.url)
+			}
 			if result.err == nil && p.decoder == nil {
 				result.gif, result.err = openGIF(b)
 				return result
