@@ -421,6 +421,7 @@ func (m *model) refreshUpdatePanel() {
 			p.info = m.updateResult()
 		}
 		m.detailRows(p, p.info)
+		p.info = ""
 		p.add("复制浏览器下载地址", func() tea.Cmd {
 			return m.copyText("https://github.com/" + project + "/releases/latest/download/" + binaryName())
 		})

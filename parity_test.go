@@ -39,7 +39,7 @@ func choose(t *testing.T, m *model, label string) {
 	for i, x := range m.page.rows {
 		if (x.label == label || strings.HasPrefix(x.label, label) && label != "填入正文") && x.run != nil {
 			m.View()
-			for i >= m.page.top+m.panelHeight(m.page)-4 {
+			for i >= m.page.top+m.listHeight(m.page) {
 				m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelDown, Y: m.panelTop() + 2})
 				m.View()
 			}
@@ -47,7 +47,7 @@ func choose(t *testing.T, m *model, label string) {
 				m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelUp, Y: m.panelTop() + 2})
 				m.View()
 			}
-			y := m.panelTop() + i - m.page.top + 2
+			y := m.panelTop() + i - m.page.top + m.listStart(m.page)
 			for _, a := range []tea.MouseAction{tea.MouseActionPress, tea.MouseActionRelease} {
 				_, cmd := m.Update(tea.MouseMsg{Action: a, Button: tea.MouseButtonLeft, X: 3, Y: y})
 				runCmd(t, m, cmd)

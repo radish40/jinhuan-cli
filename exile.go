@@ -114,10 +114,10 @@ func (m *model) exileMembers() tea.Cmd {
 }
 func (m *model) startExile(name string, mid, member int, grant *exileGrant) tea.Cmd {
 	gid := m.g
-	title := fmt.Sprintf("对 %s 发起放逐投票？4 票同意后本群禁言 10 分钟", name)
+	title := fmt.Sprintf("对 %s 发起放逐投票？\n4 票同意后本群禁言 10 分钟", name)
 	payload := dict{"message_id": mid}
 	if grant != nil {
-		title = fmt.Sprintf("消耗 1 道狱印放逐 %s？本群禁言追加 10 分钟", name)
+		title = fmt.Sprintf("消耗 1 道狱印放逐 %s？\n本群禁言追加 10 分钟", name)
 		if member != 0 {
 			payload = dict{"member_id": member}
 		}

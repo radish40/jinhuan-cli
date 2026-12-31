@@ -18,22 +18,27 @@ type option struct {
 	run   func() tea.Cmd
 }
 type panel struct {
-	search     *dmPicker
-	shortcuts  map[string]func() tea.Cmd
-	previewKey string
-	pack       *packGrid
-	grid       *stickerGrid
-	alternate  func(int) tea.Cmd
-	editor     *editor
-	title      string
-	rows       []option
-	pick, top  int
-	field      *messageInput
-	submit     func(string) tea.Cmd
-	back       *panel
-	info       string
-	image      *picture
-	reveal     bool
+	compact     bool
+	question    bool
+	questionTop int
+	promptWidth int
+	prompt      []string
+	search      *dmPicker
+	shortcuts   map[string]func() tea.Cmd
+	previewKey  string
+	pack        *packGrid
+	grid        *stickerGrid
+	alternate   func(int) tea.Cmd
+	editor      *editor
+	title       string
+	rows        []option
+	pick, top   int
+	field       *messageInput
+	submit      func(string) tea.Cmd
+	back        *panel
+	info        string
+	image       *picture
+	reveal      bool
 }
 type menus struct {
 	sheetAction              string
@@ -81,9 +86,8 @@ func (m *model) confirm(title string, fn func() tea.Cmd) tea.Cmd {
 	p := m.show(title)
 	p.add("取消", func() tea.Cmd { m.page = p.back; return nil })
 	p.add("确认", fn)
-	if ansi.StringWidth(simple(title)) > m.w-10 {
-		m.detailRows(p, title)
-	}
+	p.question = true
+	p.compact = true
 	return nil
 }
 
@@ -118,6 +122,80 @@ func (m *model) report(err error) tea.Cmd {
 	}
 	return nil
 }
+
+// Confirmation prompts belong to the header. Reflow on resize and keep both
+// actions visible even when a long URL requires scrolling.
+func (m *model) promptLines(p *panel) []string {
+	if p.prompt == nil || p.promptWidth != m.w {
+		p.promptWidth = m.w
+		p.prompt = strings.Split(ansi.Hardwrap(simple(p.title), max(1, m.w-10), true), "\n")
+	}
+	return p.prompt
+}
+func (m *model) listStart(p *panel) int {
+	if !p.question {
+		return 2
+	}
+	return 1 + min(len(m.promptLines(p)), max(1, m.h-m.popupFooterFor(p)-5))
+}
+func (p *panel) actionable(i int) bool {
+	return i >= 0 && i < len(p.rows) && p.rows[i].run != nil
+}
+
+// The viewport can scroll through read-only text without selecting it.
+func (p *panel) moveList(key string, n int) {
+	n = max(1, n)
+	last := max(0, len(p.rows)-n)
+	step := 1
+	switch key {
+	case "home":
+		p.top, p.pick = 0, -1
+	case "end":
+		p.top, p.pick, step = last, -1, -1
+	case "pgdown":
+		p.top, p.pick = min(last, p.top+n), -1
+	case "pgup":
+		p.top, p.pick, step = max(0, p.top-n), -1, -1
+	case "up", "k":
+		step = -1
+	}
+	start := p.pick + step
+	if p.pick < 0 {
+		start = p.top
+		if step < 0 {
+			start = min(len(p.rows), p.top+n) - 1
+		}
+	}
+	for i := start; i >= p.top && i < min(len(p.rows), p.top+n); i += step {
+		if p.actionable(i) {
+			p.pick = i
+			return
+		}
+	}
+	switch key {
+	case "up", "k", "down", "j":
+		next := max(0, min(last, p.top+step))
+		if next == p.top {
+			return
+		}
+		p.top = next
+		edge := next
+		if step > 0 {
+			edge += n - 1
+		}
+		if p.actionable(edge) {
+			p.pick = edge
+		} else if p.pick < p.top || p.pick >= p.top+n {
+			p.pick = -1
+		}
+	}
+}
+func (m *model) listHeight(p *panel) int {
+	if p.compact {
+		return len(p.rows)
+	}
+	return m.panelHeight(p) - 4
+}
 func (m *model) panelRows() []string {
 	p := m.page
 	if p.pack != nil {
@@ -130,7 +208,24 @@ func (m *model) panelRows() []string {
 		p.editor.bounds = image.Rectangle{}
 	}
 	w, h := m.w, m.panelHeight(p)
-	lines := []string{m.panelTitle(p, mint(" "+simple(p.title))), line(strings.Repeat("─", w-1))}
+	title := simple(p.title)
+	var extra []string
+	if p.question {
+		parts := m.promptLines(p)
+		count := m.listStart(p) - 1
+		p.questionTop = min(p.questionTop, len(parts)-count)
+		title = parts[p.questionTop]
+		for _, part := range parts[p.questionTop+1 : p.questionTop+count] {
+			extra = append(extra, muted(" "+part))
+		}
+	}
+	lines := []string{m.panelTitle(p, mint(" "+title))}
+	lines = append(lines, extra...)
+	separator := line(strings.Repeat("─", w-1))
+	if p.question && len(m.promptLines(p)) > len(lines) {
+		separator = muted(fmt.Sprintf(" %d–%d/%d  滚轮或 PgUp/PgDn 翻页", p.questionTop+1, p.questionTop+len(lines), len(m.promptLines(p))))
+	}
+	lines = append(lines, separator)
 	hint := " ↑↓ 选择   Enter 打开   Esc 返回"
 	if p.field != nil && p.search == nil {
 		p.field.Width = w - 7
@@ -142,8 +237,23 @@ func (m *model) panelRows() []string {
 		}
 		hint = " [确认]   Enter 确认   Esc 返回"
 	} else {
-		n := h - 4
-		p.top = max(0, min(p.pick, max(p.top, p.pick-n+1)))
+		n := m.listHeight(p)
+		p.top = min(p.top, max(0, len(p.rows)-n))
+		if p.pick < 0 && p.grid == nil && p.search == nil {
+			p.pick = p.top
+		}
+		if p.pick >= 0 {
+			p.top = max(0, min(p.pick, max(p.top, p.pick-n+1)))
+			if !p.actionable(p.pick) && p.grid == nil && p.search == nil {
+				p.pick = -1
+				for i := p.top; i < min(len(p.rows), p.top+n); i++ {
+					if p.actionable(i) {
+						p.pick = i
+						break
+					}
+				}
+			}
+		}
 		if len(p.rows) == 0 {
 			if p.search != nil {
 				lines = append(lines, muted(" "+simple(p.info)))
@@ -153,13 +263,20 @@ func (m *model) panelRows() []string {
 		}
 		for i := p.top; i < len(p.rows) && i < p.top+n; i++ {
 			row := fit("  "+simple(p.rows[i].label), w-1)
-			if i == p.pick {
+			if !p.actionable(i) {
+				row = muted("│ " + row[2:])
+			} else if i == p.pick {
 				row = active("> " + row[2:])
 			}
 			lines = append(lines, row)
 		}
+		if p.compact && len(lines) == h {
+			return lines
+		}
 		if len(p.rows) > n {
-			hint = fmt.Sprintf(" %d/%d  ↑↓ 选择   Esc 返回", p.pick+1, len(p.rows))
+			hint = fmt.Sprintf(" %d–%d/%d  ↑↓ 滚动   Esc 返回", p.top+1, min(len(p.rows), p.top+n), len(p.rows))
+		} else if p.pick < 0 {
+			hint = " Esc 返回"
 		}
 		if p.image != nil && len(lines) < h-2 {
 			if m.masked && !p.reveal {
@@ -228,9 +345,22 @@ func (m *model) panelKey(k tea.KeyMsg) tea.Cmd {
 		}
 		return p.field.edit(k, m.w-7)
 	}
+	if p.question {
+		last := len(m.promptLines(p)) - m.listStart(p) + 1
+		if last > 0 {
+			switch key {
+			case "pgup":
+				p.questionTop = max(0, p.questionTop-m.listStart(p)+1)
+				return nil
+			case "pgdown":
+				p.questionTop = min(last, p.questionTop+m.listStart(p)-1)
+				return nil
+			}
+		}
+	}
 	switch key {
 	case "p":
-		if p.alternate != nil && p.pick < len(p.rows) {
+		if p.alternate != nil && p.actionable(p.pick) {
 			return p.alternate(p.pick)
 		}
 	case "b", "B":
@@ -238,24 +368,14 @@ func (m *model) panelKey(k tea.KeyMsg) tea.Cmd {
 		return m.toggleMask()
 	case "q", "left":
 		return m.backPanel()
-	case "up", "k":
-		p.pick--
-	case "down", "j":
-		p.pick++
-	case "pgup":
-		p.pick -= m.panelHeight(p) - 4
-	case "pgdown":
-		p.pick += m.panelHeight(p) - 4
-	case "home":
-		p.pick = 0
-	case "end":
-		p.pick = len(p.rows) - 1
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
+		p.moveList(key, m.listHeight(p))
 	case "enter", "right":
-		if p.pick >= 0 && p.pick < len(p.rows) && p.rows[p.pick].run != nil {
+		if p.actionable(p.pick) {
 			return p.rows[p.pick].run()
 		}
 	}
-	p.pick = max(0, min(p.pick, len(p.rows)-1))
+
 	return nil
 }
 func (m *model) panelMouse(v tea.MouseMsg) tea.Cmd {
@@ -286,10 +406,22 @@ func (m *model) panelMouse(v tea.MouseMsg) tea.Cmd {
 	if p.grid != nil {
 		return m.gridMouse(v)
 	}
+	start := m.listStart(p)
+	if p.question && (v.Button == tea.MouseButtonWheelUp || v.Button == tea.MouseButtonWheelDown) {
+		last := len(m.promptLines(p)) - start + 1
+		if last > 0 {
+			if v.Button == tea.MouseButtonWheelUp {
+				p.questionTop = max(0, p.questionTop-1)
+			} else {
+				p.questionTop = min(last, p.questionTop+1)
+			}
+			return nil
+		}
+	}
 	switch v.Button {
 	case tea.MouseButtonRight:
-		i := v.Y - 2 + p.top
-		if p.alternate != nil && v.Y >= 2 && v.Y < m.panelHeight(p)-2 && i < len(p.rows) && v.X < 2+ansi.StringWidth(simple(p.rows[i].label)) {
+		i := v.Y - start + p.top
+		if p.alternate != nil && v.Y >= start && v.Y < start+m.listHeight(p) && p.actionable(i) && v.X < 2+ansi.StringWidth(simple(p.rows[i].label)) {
 			p.pick = i
 			return p.alternate(i)
 		}
@@ -308,8 +440,8 @@ func (m *model) panelMouse(v tea.MouseMsg) tea.Cmd {
 		if v.Y == 0 && v.X >= m.w-8 && v.X < m.w-2 {
 			return m.backPanel()
 		}
-		i := v.Y - 2 + p.top
-		if (p.field == nil || p.search != nil) && v.Y >= 2 && i >= 0 && i < len(p.rows) && v.Y < m.panelHeight(p)-2 && (p.search != nil || v.X < 2+ansi.StringWidth(simple(p.rows[i].label))) {
+		i := v.Y - start + p.top
+		if (p.field == nil || p.search != nil) && v.Y >= start && p.actionable(i) && v.Y < start+m.listHeight(p) && (p.search != nil || v.X < 2+ansi.StringWidth(simple(p.rows[i].label))) {
 			p.pick = i
 			return m.panelKey(tea.KeyMsg{Type: tea.KeyEnter})
 		}

@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory() as config:
         find("回到底部")
         send("x")
         click(9, find("山间的日落与小船"))
-        find("链接详情")
+        find("链接 · x.com")
         choose("浏览器打开原链接")
         choose("取消")
         send("\x1b")

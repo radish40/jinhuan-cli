@@ -58,10 +58,10 @@ func panelContains(t *testing.T, m *model, want ...string) {
 			// A short terminal shows only part of the menu. Look through its
 			// visible rows using the same wheel events as the terminal.
 			pick, top := p.pick, p.top
-			for !strings.Contains(v, text) && p.top+m.panelHeight(p)-4 < len(p.rows) {
-				before := p.pick
+			for !strings.Contains(v, text) && p.top+m.listHeight(p) < len(p.rows) {
+				before, oldTop := p.pick, p.top
 				m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown, Y: m.panelTop() + 2})
-				if p.pick == before {
+				if p.pick == before && oldTop == p.top {
 					break
 				}
 				v = m.View()

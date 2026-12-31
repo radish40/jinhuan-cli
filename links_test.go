@@ -63,7 +63,7 @@ func TestLinkCards(t *testing.T) {
 			json.NewEncoder(w).Encode(dict{"title": "拍摄日落", "description": "最佳时间\n和取景技巧", "cover": base + "/link/cover?index=0"})
 		case base + "?index=0":
 			json.NewEncoder(w).Encode(dict{"title": "旅行视频", "description": "日落时分", "media": []dict{{"kind": "image", "url": "https://ignored.invalid/"}, {"kind": "video", "poster": "https://ignored.invalid/"}}})
-		case "/img/first", base + "/link/cover?index=0", base + "/media/0?index=0", base + "/media/1?index=0&poster=1":
+		case "/img/first", base + "/media/0?index=0", base + "/media/1?index=0&poster=1":
 			w.Write(dusk)
 		default:
 			t.Errorf("unexpected path %s", r.RequestURI)
@@ -75,22 +75,28 @@ func TestLinkCards(t *testing.T) {
 	r.merge([]message{msg})
 	runCmd(t, m, m.images())
 	frame := ansi.Strip(m.View())
-	for _, label := range []string{"拍摄日落", "最佳时间 和取景技巧", "旅行视频", "播放视频"} {
+	for _, label := range []string{"拍摄日落", "日落时分", "播放视频"} {
 		if !strings.Contains(frame, label) {
 			t.Fatal(label, frame)
 		}
 	}
-	if len(r.messages[0].pics()) != 4 || m.active != 0 {
+	if len(r.messages[0].pics()) != 3 || m.active != 0 {
 		t.Fatal(r.messages[0].pics(), m.active)
 	}
-	findButton(t, m, "inlineFrame", 42, 3)
+	findButton(t, m, "inlineFrame", 42, 2)
 	runCmd(t, m, clickAt(m, findButton(t, m, "linkInfo", 42, 0)))
+	if len(m.page.rows) != 2 || m.panelHeight(m.page) != 4 || len(m.panelRows()) != 4 || strings.Contains(frame, "最佳时间") {
+		t.Fatal(frame, m.panelRows())
+	}
 	choose(t, m, "浏览器打开原链接")
+	if !strings.Contains(m.page.title, "https://example.org/news") {
+		t.Fatal(m.page.title)
+	}
 	choose(t, m, "取消")
 	m.page = nil
 	m.View()
-	runCmd(t, m, clickAt(m, findButton(t, m, "photo", 42, 2)))
-	if !m.zoom || m.index != 2 {
+	runCmd(t, m, clickAt(m, findButton(t, m, "photo", 42, 1)))
+	if !m.zoom || m.index != 1 {
 		t.Fatal(m.View())
 	}
 	m.closePhoto()
@@ -101,12 +107,12 @@ func TestLinkCards(t *testing.T) {
 			t.Fatal("covered video exposed")
 		}
 	}
-	runCmd(t, m, clickAt(m, findButton(t, m, "photo", 42, 3)))
+	runCmd(t, m, clickAt(m, findButton(t, m, "photo", 42, 2)))
 	m.View()
-	findButton(t, m, "inlineFrame", 42, 3)
+	findButton(t, m, "inlineFrame", 42, 2)
 	runCmd(t, m, m.toggleMask())
 	r.merge([]message{msg})
-	if len(r.messages[0].pics()) != 4 {
+	if len(r.messages[0].pics()) != 3 {
 		t.Fatal("lost preview on update")
 	}
 	m.openSlash("/links")
@@ -174,5 +180,52 @@ func TestLocalLinkMovie(t *testing.T) {
 	m.Update(cmd())
 	if m.zoom || m.player == nil || !m.player.ready || m.player.picture == nil {
 		t.Fatal(m.status, m.View())
+	}
+}
+
+func TestLinkCompactRetry(t *testing.T) {
+	const address = "https://github.com/kourou25/jinhuan/pull/138"
+	m := newPreviewTest(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+	})
+	m.w, m.h = 38, 16
+	msg := message{ID: 53, Body: address + "\n这个功能不错", User: user{Name: "lafish"}}
+	m.room().merge([]message{msg})
+	runCmd(t, m, m.images())
+	if !m.room().messages[0].links[0].failed {
+		t.Fatal(m.View())
+	}
+	m.linkInfo(53, 0)
+	if len(m.page.rows) != 3 || m.panelHeight(m.page) != 5 {
+		t.Fatal(m.View())
+	}
+	ok := newPreviewTest(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(dict{"title": "群聊里的寄存柜文件可以点开预览 · GitHub", "description": "冗余摘要", "cover": "/api/chat/messages/53/preview/link/cover?index=0"})
+	})
+	m.s = ok.s
+	choose(t, m, "重新读取预览")
+	msg = m.room().messages[0]
+	rows, _, texts := m.messageLines(msg, 38, 16, false)
+	frame := ansi.Strip(strings.Join(rows, "\n"))
+	t.Log(frame)
+	if !strings.Contains(frame, "这个功能不错\n\n     │ 群聊") || strings.Contains(frame, "https://") || strings.Contains(frame, "冗余摘要") || strings.Count(frame, "github.com") != 1 || len(msg.pics()) != 0 || len(texts) != 1 || !strings.HasPrefix(msg.Body, address) {
+		t.Fatal(frame)
+	}
+	for _, line := range rows {
+		if ansi.StringWidth(line) > 38 {
+			t.Fatal(line)
+		}
+	}
+	m.linkInfo(53, 0)
+	if len(m.page.rows) != 2 || len(m.panelRows()) != 4 {
+		t.Fatal(m.View())
+	}
+	choose(t, m, "浏览器打开原链接")
+	if !strings.Contains(m.page.title, address) {
+		t.Fatal(m.page.title)
+	}
+	choose(t, m, "取消")
+	if msg.foldedLink("看这里 " + address) {
+		t.Fatal("lost inline link")
 	}
 }

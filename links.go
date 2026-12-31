@@ -15,8 +15,9 @@ import (
 // Preview endpoints index each family independently, including direct images
 // among web links. Build site media paths from message IDs and indices.
 type linkCard struct {
-	address, host, title, summary, endpoint string
-	pictures                                []media
+	address, host, title, endpoint string
+	failed                         bool
+	pictures                       []media
 }
 type linkResult struct {
 	serial, id int
@@ -99,12 +100,9 @@ func parseLinks(msg message, site string) []linkCard {
 				card.title = kind + " 分享"
 				if kind != "TikTok" {
 					card.endpoint = fmt.Sprintf("%s?index=%d", base, idx)
-				} else {
-					card.summary = "需要网页播放器"
 				}
 			case "bilibili":
 				card.title = "哔哩哔哩视频"
-				card.summary = "需要网页播放器"
 				if host == "b23.tv" {
 					card.endpoint = fmt.Sprintf("%s/bilibili?index=%d", base, idx)
 				} else {
@@ -150,18 +148,29 @@ func (card *linkCard) resolve(s *session) {
 		return
 	}
 	var data struct {
-		Title, Description, SiteName, Published, Cover, Author, Image string
-		Sensitive                                                     bool
-		Media                                                         []struct{ Kind, Poster string }
-		Embed                                                         struct{ URL string }
+		Title, Description, Image string
+		Sensitive                 bool
+		Available                 *bool
+		Reason                    string
+		Media                     []struct{ Kind, Poster string }
+		Embed                     struct{ URL string }
 	}
 	endpoint, query, _ := strings.Cut(card.endpoint, "?")
 	if s.call("GET", card.endpoint, nil, &data) != nil {
-		card.summary = "暂时无法预览"
+		card.failed = true
+		card.title = "暂时无法预览"
 		return
 	}
 	if data.Sensitive {
-		card.summary = "敏感内容，已隐藏预览"
+		card.title = "敏感内容，已隐藏预览"
+		return
+	}
+	if data.Available != nil && !*data.Available {
+		card.failed = data.Reason != "login"
+		card.title = "暂时无法预览"
+		if !card.failed {
+			card.title = "需要登录原站查看"
+		}
 		return
 	}
 	if strings.HasSuffix(endpoint, "/bilibili") {
@@ -170,44 +179,55 @@ func (card *linkCard) resolve(s *session) {
 		}
 		return
 	}
-	if title := oneLine(data.Title); title != "" && title != card.host {
+	web := strings.HasSuffix(endpoint, "/link")
+	// For X, the API puts the author's name in Title and the post in Description.
+	title := oneLine(data.Title)
+	if card.title == "X 分享" && oneLine(data.Description) != "" {
+		title = oneLine(data.Description)
+	}
+	if title != "" && title != card.host && title != card.address {
 		card.title = title
-	}
-	var parts []string
-	for _, s := range []string{data.SiteName, data.Author, data.Published, data.Description} {
-		if v := oneLine(s); v != "" && v != card.title && v != card.host {
-			parts = append(parts, v)
+	} else if web {
+		if u, err := url.Parse(card.address); err == nil && u.Path != "" && u.Path != "/" {
+			card.title = u.EscapedPath()
 		}
+	} else if text := oneLine(data.Description); text != "" {
+		card.title = text
 	}
-	card.summary = strings.Join(parts, " · ")
-	if strings.HasSuffix(endpoint, "/link") {
-		if cover := endpoint + "/cover?" + query; data.Cover == cover {
-			card.pictures = []media{{U: cover, linked: true}}
+	// Generic Open Graph images are often unreadable screenshots of the title.
+	if web {
+		return
+	}
+	for i, item := range data.Media {
+		if i >= 12 {
+			break
 		}
-	} else {
-		for i, item := range data.Media {
-			if i >= 12 {
-				break
+		source := fmt.Sprintf("%s/media/%d?%s", endpoint, i, query)
+		pic := media{U: source, linked: true}
+		if item.Kind == "video" {
+			pic.V, pic.K = source, "v"
+			if item.Poster != "" {
+				pic.U += "&poster=1"
 			}
-			source := fmt.Sprintf("%s/media/%d?%s", endpoint, i, query)
-			pic := media{U: source, linked: true}
-			if item.Kind == "video" {
-				pic.V, pic.K = source, "v"
-				if item.Poster != "" {
-					pic.U += "&poster=1"
-				}
-			} else if item.Kind != "image" {
-				continue
-			}
-			card.pictures = append(card.pictures, pic)
+		} else if item.Kind != "image" {
+			continue
 		}
+		card.pictures = append(card.pictures, pic)
 	}
-	if len(card.pictures) == 0 && strings.HasPrefix(data.Image, "https://") && !strings.HasSuffix(endpoint, "/link") {
+	if len(card.pictures) == 0 && strings.HasPrefix(data.Image, "https://") {
 		card.pictures = []media{{U: data.Image, linked: true}}
 	}
-	if card.summary == "" && len(card.pictures) == 0 && (card.title == "网页" || strings.HasSuffix(card.title, " 分享")) {
-		card.summary = "未提供公开摘要"
+}
+
+// Fold only whole URL lines represented by a card. Inline links, failed
+// previews and the original text used by copy/edit stay intact.
+func (msg message) foldedLink(line string) bool {
+	for _, card := range msg.links {
+		if !card.failed && strings.TrimSpace(line) == card.address {
+			return true
+		}
 	}
+	return false
 }
 
 func (m *model) previewLinks() tea.Cmd {
@@ -254,16 +274,15 @@ func (m *model) showLinks(msg message, w, h int, lines []string, links map[int][
 			links[len(lines)] = []region{{image.Rect(len(bodyIndent), 0, w-2, 1), target{msg.ID, i, "linkInfo"}}}
 			lines = append(lines, bodyIndent+label)
 		}
-		row(sky("│ " + ansi.Truncate(card.host+" · "+card.title, width, "…")))
-		if card.summary != "" {
-			rows := strings.Split(ansi.Hardwrap(card.summary, width, true), "\n")
-			for j, s := range rows[:min(2, len(rows))] {
-				if j == 1 && len(rows) > 2 {
-					s = ansi.Truncate(s+"…", width, "…")
-				}
-				row(muted("│ " + s))
-			}
+		if len(lines) > 0 && lines[len(lines)-1] != "" {
+			lines = append(lines, "")
 		}
+		row(sky("│ " + ansi.Truncate(card.title, width, "…")))
+		host := card.host
+		if len(host) > width {
+			host = "…" + host[len(host)-width+1:]
+		}
+		row(muted("│ " + host))
 		if len(card.pictures) > 0 {
 			lines = m.mediaRowsAt(msg.ID, card.pictures, offset, w, h, lines, links)
 			offset += len(card.pictures)
@@ -277,11 +296,21 @@ func (m *model) linkInfo(id, index int) tea.Cmd {
 		return nil
 	}
 	c := msg.links[index]
-	p := m.show("链接详情 · " + c.host)
+	p := m.show("链接 · " + c.host)
+	p.compact = true
 	p.add("复制原链接", func() tea.Cmd { return m.copyText(c.address) })
 	p.add("浏览器打开原链接", func() tea.Cmd {
 		return m.confirmExternal(c.address)
 	})
+	retry := c.failed
+	for _, pic := range c.pictures {
+		if cached := m.cache[pic.U]; cached != nil && cached.err != nil {
+			retry = true
+		}
+	}
+	if !retry {
+		return nil
+	}
 	p.add("重新读取预览", func() tea.Cmd {
 		for i := range m.room().messages {
 			item := &m.room().messages[i]
@@ -300,7 +329,7 @@ func (m *model) linkInfo(id, index int) tea.Cmd {
 		m.finish("")
 		return m.images()
 	})
-	m.detailRows(p, c.title+"\n"+c.summary+"\n"+c.address)
+
 	return nil
 }
 

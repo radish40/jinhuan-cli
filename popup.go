@@ -18,6 +18,13 @@ func (m *model) panelHeight(p *panel) int {
 	if !m.popup(p) {
 		return m.h
 	}
+	if p.compact {
+		height := m.listStart(p) + len(p.rows)
+		if p.info != "" || m.pending {
+			height += 2
+		}
+		return height
+	}
 	h := min(max(7, m.h/2), max(6, len(p.rows)+4))
 	if p.field != nil {
 		h = 6
@@ -72,7 +79,7 @@ func (m *model) aboveSheet(top int) []string {
 }
 
 func (m *model) panelTitle(p *panel, title string) string {
-	if m.popup(p) {
+	if m.popup(p) && !p.compact {
 		return fit(title, m.w-15) + sky("[关闭] [返回] ")
 	}
 	return between(title, sky("[返回] "), m.w-1)
@@ -225,7 +232,7 @@ func (m *model) popupMouse(v tea.MouseMsg) tea.Cmd {
 			return m.moveRows(-3)
 		}
 	}
-	if y < 0 || y >= m.panelHeight(m.page) || y == 0 && v.X >= m.w-15 && v.X < m.w-9 {
+	if y < 0 || y >= m.panelHeight(m.page) || !m.page.compact && y == 0 && v.X >= m.w-15 && v.X < m.w-9 {
 		action := "closeSheet"
 		if hit := m.hit(v.X, v.Y); hit.action != "" {
 			action = hit.action

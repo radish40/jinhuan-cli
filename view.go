@@ -307,6 +307,10 @@ func (m *model) messageLines(msg message, w, h int, selected bool) ([]string, ma
 				textRows = make(map[int]bodyLine)
 			}
 			for _, paragraph := range strings.Split(simple(part), "\n") {
+				if msg.foldedLink(paragraph) {
+					offset += len(paragraph) + 1
+					continue
+				}
 				for i, s := range strings.Split(ansi.Hardwrap(paragraph, w-8, true), "\n") {
 					textRows[len(lines)] = bodyLine{id: msg.ID, left: len(bodyIndent), row: len(lines), offset: offset, text: s, wrapped: i > 0}
 					offset += len(s)
