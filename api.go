@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	cd "github.com/chromedp/chromedp"
@@ -61,6 +62,8 @@ type boost struct {
 	Mine                 bool
 }
 type message struct {
+	ClientSource string `json:"client_source,omitempty"`
+	CLIStyle     string `json:"cli_style,omitempty"`
 	links        []linkCard
 	rxLookup     *reactionResult
 	Exile        *exileVote
@@ -130,17 +133,19 @@ var errAccess = errors.New("群聊访问权限已变化，请切换群聊")
 var errLogin = errors.New("登录已失效，请重新登录")
 
 type session struct {
-	stickerLoads singleflight.Group
-	loginWarning string
-	self         user
-	cacheOrigin  string
-	disk         *stickerDisk
-	manage       bool
-	account      string
-	native       *nativeClient
-	ctx          context.Context
-	origin       string
-	close        func()
+	publishSource  atomic.Bool
+	publishRainbow atomic.Bool
+	stickerLoads   singleflight.Group
+	loginWarning   string
+	self           user
+	cacheOrigin    string
+	disk           *stickerDisk
+	manage         bool
+	account        string
+	native         *nativeClient
+	ctx            context.Context
+	origin         string
+	close          func()
 }
 type response struct {
 	Status int
@@ -270,6 +275,15 @@ func (s *session) postFile(g int, body string, reply int, file []byte, name stri
 	return s.sendPayload(g, data)
 }
 func (s *session) sendPayload(g int, data dict) (message, error) {
+	// Keep presentation separate from the text, attachments and command ID.
+	if g != 1 {
+		if s.publishSource.Load() {
+			data["client_source"] = "cli"
+		}
+		if s.publishRainbow.Load() {
+			data["cli_style"] = "rainbow"
+		}
+	}
 	var sent struct{ Message message }
 	e := s.call("POST", fmt.Sprintf("/api/chat/groups/%d/messages", g), data, &sent)
 	if e == nil && sent.Message.ID == 0 {

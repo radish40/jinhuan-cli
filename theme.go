@@ -62,7 +62,7 @@ func (m *model) applyTheme() {
 	lipgloss.SetHasDarkBackground(dark)
 }
 
-func (m *model) authorLabel(name, handle string, mine, warm bool) string {
+func (m *model) authorLabel(name, handle string, mine, warm, rainbow bool) string {
 	blue, gold, self := authorBlue, authorGold, authorSelf
 	if m.book.ClassicColors {
 		blue, gold, self = sky, classicGold, mint
@@ -74,7 +74,7 @@ func (m *model) authorLabel(name, handle string, mine, warm bool) string {
 		style = gold
 	}
 	var label string
-	if m.book.RainbowNames && m.rainbowVisible() {
+	if rainbow && m.rainbowVisible() {
 		label = rainbowRow(draftRow{text: name}, -1, m.rainbow.phase)
 	} else {
 		label = style(name)
@@ -121,10 +121,12 @@ func (m *model) themeMenu() tea.Cmd {
 			return m.finish(result + label)
 		})
 	}
-	toggle("昵称彩虹动效", m.book.RainbowNames, func() { m.book.RainbowNames = !m.book.RainbowNames })
+	toggle("公开来源 (Love from CLI)", m.book.ShareSource, func() { m.book.ShareSource = !m.book.ShareSource; m.syncChatPresentation() })
+	toggle("我的彩虹昵称", m.book.MyRainbow, func() { m.book.MyRainbow = !m.book.MyRainbow; m.syncChatPresentation() })
+	toggle("显示他人彩虹昵称", !m.book.HidePeerRainbow, func() { m.book.HidePeerRainbow = !m.book.HidePeerRainbow })
 	toggle("输入彩虹动效", !m.book.NoRainbow, func() { m.book.NoRainbow = !m.book.NoRainbow })
 	p.add(fmt.Sprintf("视频缩放 · %d%%", m.videoPercent()), m.videoMenu)
-	p.info = "位置、配色和背景可分别选择"
+	p.info = "来源和我的彩虹昵称分别随新群消息公开，需站点支持"
 	return nil
 }
 

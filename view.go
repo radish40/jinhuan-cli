@@ -260,7 +260,7 @@ func (m *model) messageLines(msg message, w, h int, selected bool) ([]string, ma
 	if handle != "" {
 		handle = " " + ansi.Truncate("@"+handle, limit-ansi.StringWidth(author)-1, "…")
 	}
-	author = m.authorLabel(author, handle, msg.Mine, []rune(name)[0]%2 == 1)
+	author = m.authorLabel(author, handle, msg.Mine, []rune(name)[0]%2 == 1, m.hasRainbow(&msg))
 	head := prefix + author + stamp
 	links[0] = []region{
 		{image.Rect(0, 0, left, 1), target{msg.ID, 0, "focus"}},
@@ -472,6 +472,9 @@ func (m *model) feed(w, h, top int) []string {
 			for _, link := range links[original] {
 				link.Rectangle = link.Add(image.Pt(0, j+top))
 				m.targets = append(m.targets, link)
+				if link.action == "mention" && m.hasRainbow(&msg) {
+					m.rainbow.rows = append(m.rainbow.rows, j+top)
+				}
 				if link.action == "photo" || link.action == "inlineFrame" {
 					m.chatRegions = append(m.chatRegions, link)
 				}
@@ -497,6 +500,8 @@ func (m *model) View() string {
 	}
 	m.rainbow.frame = nil
 	m.frames = nil
+	m.rainbow.rows = m.rainbow.rows[:0]
+	m.rainbow.laidOut = true
 	m.targets = nil
 	m.hits = nil
 	m.chatRegions = nil
@@ -660,7 +665,7 @@ func (m *model) View() string {
 	}
 	m.paint(lines)
 	frame := screen(lines, w, h)
-	if m.rainbow.pending && len(lines) == h && (m.animateNames() || m.animateInput()) {
+	if m.rainbow.pending && len(lines) == h && (len(m.rainbow.rows) > 0 || m.animateInput()) {
 		m.rainbow.frame = lines
 	}
 	return frame

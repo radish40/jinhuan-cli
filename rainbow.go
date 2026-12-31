@@ -14,6 +14,8 @@ import (
 
 type rainbowTick struct{}
 type rainbowState struct {
+	laidOut bool
+	rows    []int
 	pending bool
 	phase   int
 	frame   []string
@@ -51,12 +53,9 @@ var rotateRainbow = func() *strings.Replacer {
 
 func (m *model) animateFrame() string {
 	rows := m.rainbow.frame
-	if m.book.RainbowNames {
-		for _, t := range m.targets {
-			if t.action == "mention" {
-				y := t.Min.Y
-				rows[y] = rotateRainbow.Replace(rows[y])
-			}
+	for _, y := range m.rainbow.rows {
+		if y >= 0 && y < len(rows) {
+			rows[y] = rotateRainbow.Replace(rows[y])
 		}
 	}
 	if m.animateInput() {
@@ -75,8 +74,39 @@ func (m *model) rainbowVisible() bool {
 func (m *model) animateInput() bool {
 	return m.typing && !m.book.NoRainbow && m.input.Model.Value() != "" && m.rainbowVisible()
 }
+func (m *model) syncChatPresentation() {
+	if m.s != nil {
+		m.s.publishSource.Store(m.book.ShareSource)
+		m.s.publishRainbow.Store(m.book.MyRainbow)
+	}
+}
+
+func (m *model) hasRainbow(msg *message) bool {
+	if msg.Deleted || msg.System != "" || msg.User.Anon != nil || m.dm != nil || (m.mode != "demo" && (m.g == 1 || m.abyssGroup() != nil)) {
+		return false
+	}
+	if msg.Mine && (m.mode == "demo" || msg.ClientSource == "" && msg.CLIStyle == "") {
+		return m.book.MyRainbow
+	}
+	return (msg.ClientSource == "" || msg.ClientSource == "cli") && msg.CLIStyle == "rainbow" && (msg.Mine || !m.book.HidePeerRainbow)
+}
+
 func (m *model) animateNames() bool {
-	return m.book.RainbowNames && m.rainbowVisible() && len(m.room().messages) > 0
+	if m.dm != nil || !m.rainbowVisible() {
+		return false
+	}
+	if m.rainbow.laidOut {
+		return len(m.rainbow.rows) > 0
+	}
+	// Update runs before layout. Bound the initial search to one screen.
+	r := m.room()
+	end := r.current()
+	for i := end; i >= 0 && i > end-m.h; i-- {
+		if m.hasRainbow(&r.messages[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Share a single timer between the draft and visible sender names.
@@ -90,6 +120,7 @@ func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
 		// Any real event (including a resize, new message, or keystroke)
 		// invalidates the layout before the next View.
 		m.rainbow.frame = nil
+		m.rainbow.laidOut = false
 		m.rainbow.repaint = false
 		_, cmd = m.updateMessage(raw)
 	}

@@ -192,6 +192,7 @@ func (m *model) restoreWorkspace(h *handoff) error {
 	// Keep the new process's local key and paths, never accept them over IPC.
 	h.Book.path, h.Book.aead = m.book.path, m.book.aead
 	m.book = h.Book
+	m.syncChatPresentation()
 	m.g, m.bot, m.dm = h.Group, h.Bot, h.DM
 	r := m.room()
 	r.selected, m.scroll, r.dmOpened = h.Anchor, h.Scroll, true

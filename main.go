@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.7"
+const version = "0.20.8"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -880,6 +880,8 @@ func (m *model) updateMessage(raw tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case v.m.BotSpace && !m.bot:
 			m.status = "已发送到 BOT 空间"
+		case m.mode == "chat" && m.book.MyRainbow && m.dm == nil && m.g != 1 && m.abyssGroup() == nil && v.m.CLIStyle == "":
+			m.status = "已发送 · 站点未返回装扮，仅本机预览"
 		case m.readingHistory():
 			m.status = "已发送"
 		default:

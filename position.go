@@ -16,7 +16,9 @@ type reading struct {
 	NoLinks                                bool
 	VideoPercent                           int `json:",omitempty"`
 	OwnLeft, ClassicColors                 bool
-	RainbowNames                           bool `json:",omitempty"`
+	ShareSource                            bool `json:",omitempty"`
+	MyRainbow                              bool `json:",omitempty"`
+	HidePeerRainbow                        bool `json:",omitempty"`
 	NoRainbow                              bool `json:",omitempty"`
 	Title                                  titleSettings
 	Theme                                  string
@@ -38,6 +40,7 @@ func (m *model) openPositions() {
 				break
 			}
 		}
+		m.syncChatPresentation()
 		m.restore()
 	}()
 	dir, err := os.UserConfigDir()

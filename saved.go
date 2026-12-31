@@ -314,10 +314,5 @@ func (s *session) postSavedTo(g int, body string, reply int, source message, bot
 		return message{}, fmt.Errorf("来源消息已变化，请重新打开收藏")
 	}
 	payload := dict{"bot_space": bot, "command_id": rand.Text(), "body": body, "reply_to": reply, "media": prepared.Media, "favorite": dict{"id": source.ID, "version": source.Version, "editedCaption": true}}
-	var out struct{ Message message }
-	err = s.call("POST", fmt.Sprintf("/api/chat/groups/%d/messages", g), payload, &out)
-	if err == nil && out.Message.ID == 0 {
-		err = fmt.Errorf("未收到消息回执")
-	}
-	return out.Message, err
+	return s.sendPayload(g, payload)
 }

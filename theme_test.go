@@ -235,7 +235,7 @@ func TestPaletteKeepsHandleMuted(t *testing.T) {
 				if handle != "" {
 					want += authorID(handle)
 				}
-				if got := m.authorLabel("昵称", handle, tc.mine, tc.warm); got != want {
+				if got := m.authorLabel("昵称", handle, tc.mine, tc.warm, false); got != want {
 					t.Fatalf("got %q, want %q", got, want)
 				}
 			}

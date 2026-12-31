@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func TestRainbowDraft(t *testing.T) {
 	}
 }
 
-func TestRainbowNamesOptIn(t *testing.T) {
+func TestMyRainbowOptIn(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	testLocalDir(t)
 	fresh := func() *model {
@@ -70,22 +71,22 @@ func TestRainbowNamesOptIn(t *testing.T) {
 		return m
 	}
 	m := fresh()
-	if m.book.RainbowNames || m.animateNames() {
+	if m.book.MyRainbow || m.animateNames() {
 		t.Fatal("nicknames animated by default")
 	}
 	m.book.NoRainbow = true
 	m.themeMenu()
-	choose(t, m, "昵称彩虹动效 · 关")
+	choose(t, m, "我的彩虹昵称 · 关")
 	if !m.animateNames() || !m.book.NoRainbow {
 		t.Fatal("controls coupled")
 	}
 	restored := fresh()
-	if !restored.book.RainbowNames || !restored.book.NoRainbow {
+	if !restored.book.MyRainbow || !restored.book.NoRainbow {
 		t.Fatal("switch not saved")
 	}
 	restored.themeMenu()
-	choose(t, restored, "昵称彩虹动效 · 开")
-	if fresh().book.RainbowNames {
+	choose(t, restored, "我的彩虹昵称 · 开")
+	if fresh().book.MyRainbow {
 		t.Fatal("switch did not turn off")
 	}
 	m.sendUI = func(tea.Msg) {}
@@ -105,8 +106,8 @@ func TestRainbowNamesOptIn(t *testing.T) {
 		t.Fatal("empty DM animated")
 	}
 	m.room().messages = []message{{ID: 1, User: user{Name: "彩虹", Username: "rain"}}}
-	if !m.animateNames() {
-		t.Fatal("DM not animated")
+	if m.animateNames() {
+		t.Fatal("DM should not share a group style")
 	}
 	t.Setenv("NO_COLOR", "1")
 	if m.animateNames() {
@@ -126,7 +127,7 @@ func TestRainbowFrameMatchesFullView(t *testing.T) {
 			m.sendUI = func(tea.Msg) {}
 			m.cell = cellSize{10, 20}
 			m.blocks = false
-			m.book.RainbowNames = names
+			m.book.MyRainbow = names
 			m.typing = draft
 			m.input.SetValue("彩虹👩‍💻\n第二行草稿")
 			m.input.SetCursor(3)
@@ -153,5 +154,104 @@ func TestRainbowFrameMatchesFullView(t *testing.T) {
 				t.Fatal("wrong shape")
 			}
 		}
+	}
+}
+
+func TestLocalRainbowDelivery(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	a, b := localParticipant(t, "testuser"), localParticipant(t, "testpeer")
+	a.themeMenu()
+	choose(t, a, "我的彩虹昵称 · 关")
+	msg, e := a.s.post(8, "我的新装扮", 0, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if msg.ClientSource != "" || msg.CLIStyle != "rainbow" {
+		t.Fatal("rainbow alone must not publish source")
+	}
+	if !a.hasRainbow(&msg) || msg.Body != "我的新装扮" {
+		t.Fatal("sender style missing")
+	}
+	h, e := b.s.read(8, 0, 0, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var peer message
+	for _, v := range h.Items {
+		if v.ID == msg.ID {
+			peer = v
+		}
+	}
+	if peer.Mine || !b.hasRainbow(&peer) || peer.Body != msg.Body {
+		t.Fatalf("peer missing %d %s %s", peer.ID, peer.ClientSource, peer.CLIStyle)
+	}
+	b.room().messages = []message{peer}
+	b.sendUI = func(tea.Msg) {}
+	b.Update(rainbowTick{})
+	first := b.View()
+	b.Update(rainbowTick{})
+	if next := b.View(); next == first || ansi.Strip(next) != ansi.Strip(first) {
+		t.Fatal("peer animation")
+	}
+	b.book.HidePeerRainbow = true
+	if b.hasRainbow(&peer) {
+		t.Fatal("ignored peer setting")
+	}
+	a.themeMenu()
+	choose(t, a, "我的彩虹昵称 · 开")
+	plain, e := a.s.post(8, "关闭后", 0, nil)
+	if e != nil || plain.ClientSource != "" || plain.CLIStyle != "" {
+		t.Fatalf("plain %v", e)
+	}
+	a.themeMenu()
+	choose(t, a, "公开来源 (Love from CLI) · 关")
+	tagged, e := a.s.post(8, "公开来源", 0, nil)
+	if e != nil || tagged.ClientSource != "cli" || tagged.CLIStyle != "" {
+		t.Fatalf("source only %v", e)
+	}
+	a.themeMenu()
+	choose(t, a, "我的彩虹昵称 · 关")
+	both, e := a.s.post(8, "两者开启", 0, nil)
+	if e != nil || both.ClientSource != "cli" || both.CLIStyle != "rainbow" {
+		t.Fatalf("both %v", e)
+	}
+	for _, tc := range []struct {
+		g            int
+		source, want string
+	}{{8, "web", "web"}, {8, "app", "app"}, {8, "other", ""}, {1, "cli", ""}} {
+		var out struct{ Message message }
+		err := a.s.call("POST", fmt.Sprintf("/api/chat/groups/%d/messages", tc.g), dict{"body": "来源 " + tc.source, "client_source": tc.source, "cli_style": "rainbow"}, &out)
+		if err != nil || out.Message.ClientSource != tc.want || out.Message.CLIStyle != "" {
+			t.Fatalf("%s source=%s err=%v", tc.source, out.Message.ClientSource, err)
+		}
+	}
+}
+
+func TestOnlyOptedInPeerAnimates(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	m := newModel(context.Background(), defaultSite, "demo")
+	m.sendUI = func(tea.Msg) {}
+	m.h = 16
+	r := m.room()
+	r.messages[0].ClientSource = "cli"
+	r.messages[0].CLIStyle = "rainbow"
+	m.Update(rainbowTick{})
+	m.View()
+	m.Update(rainbowTick{})
+	if m.rainbow.pending {
+		t.Fatal("offscreen timer")
+	}
+	r.messages = r.messages[:1]
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 22})
+	m.View()
+	if len(m.rainbow.rows) != 1 || !m.rainbow.pending {
+		t.Fatal("no visible rainbow")
+	}
+	m.book.HidePeerRainbow = true
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 22})
+	m.View()
+	m.Update(rainbowTick{})
+	if m.rainbow.pending {
+		t.Fatal("hidden rainbow timer")
 	}
 }
