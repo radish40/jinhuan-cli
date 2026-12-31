@@ -321,7 +321,7 @@ func TestVideoFrameReplacement(t *testing.T) {
 		return string(output.absoluteRows([]byte(diff.String()))), graphic
 	}
 	first, _ := render(296, 12)
-	if !strings.Contains(first, "\x1b[2K") {
+	if !strings.Contains(first, ansi.EraseEntireScreen) {
 		t.Fatal("initial paint must clear old content")
 	}
 	for i := 1; i <= 10; i++ {
@@ -332,12 +332,12 @@ func TestVideoFrameReplacement(t *testing.T) {
 	}
 	// Even a one-pixel resize within the same terminal cell needs cleanup.
 	resized, _ := render(298, 42)
-	if !strings.Contains(resized, "\x1b[2K") {
+	if !strings.Contains(resized, ansi.EraseEntireScreen) {
 		t.Fatal("stale pixels on resize")
 	}
 	output.absoluteRows([]byte(ansi.EraseEntireScreen))
 	reset, _ := render(298, 90)
-	if !strings.Contains(reset, "\x1b[2K") {
+	if !strings.Contains(reset, ansi.EraseEntireScreen) {
 		t.Fatal("screen reset was ignored")
 	}
 }
