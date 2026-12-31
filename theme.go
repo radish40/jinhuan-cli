@@ -31,6 +31,12 @@ var (
 			Foreground(lipgloss.AdaptiveColor{Light: "#00453F", Dark: "#92F3D9"}).Bold(true).Render
 )
 
+var sourceLabels = map[string]func(...string) string{
+	"cli": lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#861F2D", Dark: "#BE6067"}).Render,
+	"web": lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#1D427C", Dark: "#537FC2"}).Render,
+	"app": lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#582880", Dark: "#9569BA"}).Render,
+}
+
 var backgroundReply = regexp.MustCompile("\x1b\\]11;rgb:([a-fA-F0-9]{1,4})/([a-fA-F0-9]{1,4})/([a-fA-F0-9]{1,4})")
 
 func darkBackground(reply, colors string) bool {

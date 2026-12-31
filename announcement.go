@@ -13,12 +13,17 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"群聊时间旁显示对方公开的来源",
-	"窄屏简写为 (CLI) 等",
-	"/theme 公开来源，默认关闭",
-	"需站点支持，旧消息不补标",
+	"群聊来源标记按发送端区分颜色",
+	"CLI 暗红，WEB 暗蓝，APP 暗紫",
+	"窄屏缩写也沿用对应颜色",
 }
 var releaseHistory = [][]string{
+	{"v0.20.9",
+		"群聊时间旁显示对方公开的来源",
+		"窄屏简写为 (CLI) 等",
+		"/theme 公开来源，默认关闭",
+		"需站点支持，旧消息不补标",
+	},
 	{"v0.20.8",
 		"个人彩虹昵称替代全员动效",
 		"/theme 开启后随新群消息分享",
