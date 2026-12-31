@@ -36,6 +36,8 @@ type media struct {
 	B, C          int
 }
 type user struct {
+	ID             int
+	Anon           *struct{}
 	Name, Username string
 	Owner          bool
 }

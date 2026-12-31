@@ -13,13 +13,17 @@ import (
 // Ship the notes with the binary so manual replacements and offline starts
 // show the changes for the running version, even if another release exists.
 var releaseNotes = []string{
-	"右上角可退出，重开补清临时文件",
-	"显示账密保存状态，预填账号脱敏",
-	"感谢 @mtgpublic 提交 PR #1",
-	"修复 Sixel 图片滚动和遮罩残影",
+	"右键群消息选私信，直接打开对话",
+	"新私信按昵称或账号实时搜索",
+	"点击联系人或用方向键和回车打开",
 }
-
 var releaseHistory = [][]string{
+	{"v0.20.2",
+		"右上角可退出，重开补清临时文件",
+		"显示账密保存状态，预填账号脱敏",
+		"感谢 @mtgpublic 提交 PR #1",
+		"修复 Sixel 图片滚动和遮罩残影",
+	},
 	{"v0.20.1",
 		"消息下直接显示表情和回应者昵称",
 		"短句回应优先显示昵称",

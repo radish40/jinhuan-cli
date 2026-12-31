@@ -70,7 +70,7 @@ func TestUpdateAnnouncement(t *testing.T) {
 }
 
 func TestReleaseHistory(t *testing.T) {
-	if len(upgradeNotes("0.20.1", version)) != 1 {
+	if len(upgradeNotes("0.20.2", version)) != 1 {
 		t.Fatal("retrospective leaked into subsequent release")
 	}
 
@@ -79,7 +79,7 @@ func TestReleaseHistory(t *testing.T) {
 	m.w, m.h = 38, 10
 	m.upgradedFrom = "0.12.2"
 	pages := m.notes()
-	if len(pages) != 25 {
+	if len(pages) != 26 {
 		t.Fatal(len(pages))
 	}
 	for i, page := range pages {

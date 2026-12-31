@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"net/url"
 	"strings"
 	"time"
 
@@ -70,7 +69,7 @@ func (m *model) dmInbox() tea.Cmd {
 	return m.request("GET", "/api/dm/threads", nil, &list, func() tea.Cmd {
 		m.setInbox(list.Threads)
 		p := m.show("私信 · 最近会话")
-		p.add("新私信 · 搜索昵称或账号", func() tea.Cmd { return m.ask("搜索私信联系人", "", m.dmSearch) })
+		p.add("新私信 · 搜索昵称或账号", m.newDMSearch)
 		if m.dm != nil {
 			p.add("返回群聊", func() tea.Cmd { return m.switchRoom(m.g, false) })
 		}
@@ -86,47 +85,6 @@ func (m *model) dmInbox() tea.Cmd {
 		}
 		if len(list.Threads) == 0 {
 			p.info = "还没有私信，搜索联系人开始聊天"
-		}
-		return nil
-	})
-}
-func (m *model) dmSearch(q string) tea.Cmd {
-	q = strings.TrimPrefix(strings.TrimSpace(q), "@")
-	if q == "" {
-		return m.report(errors.New("请输入昵称或账号"))
-	}
-	var result struct {
-		Users []struct {
-			ID             int
-			Name, Username string
-		}
-	}
-	var list dmList
-	s := m.s
-	return m.work(func() error {
-		if e := s.call("GET", "/api/dm/users?q="+url.QueryEscape(q), nil, &result); e != nil {
-			return e
-		}
-		return s.call("GET", "/api/dm/threads", nil, &list)
-	}, func() tea.Cmd {
-		m.setInbox(list.Threads)
-		p := m.show("选择私信联系人")
-		for _, u := range result.Users {
-			d := dmThread{PeerID: u.ID, Name: u.Name, Username: u.Username}
-			for _, existing := range list.Threads {
-				if existing.PeerID == u.ID {
-					d = existing
-					break
-				}
-			}
-			label := "@" + u.Username
-			if u.Name != "" {
-				label = u.Name + "  " + label
-			}
-			p.add(label, func() tea.Cmd { return m.openDM(d) })
-		}
-		if len(result.Users) == 0 {
-			p.info = "未找到可私信的用户"
 		}
 		return nil
 	})

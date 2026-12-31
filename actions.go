@@ -60,8 +60,8 @@ func (m *model) messageMenu(msg message, index int) tea.Cmd {
 			p.add("查看全文", func() tea.Cmd { m.showText("私信全文", msg.Body); return nil })
 		}
 	} else {
-		if !msg.Mine && msg.User.Username != "" && m.s != nil {
-			p.add("私信 @"+msg.User.Username, func() tea.Cmd { return m.dmSearch(msg.User.Username) })
+		if !msg.Mine && msg.User.Username != "" && msg.User.Anon == nil && msg.User.ID >= 0 && m.s != nil {
+			p.add("私信 @"+msg.User.Username, func() tea.Cmd { return m.dmFromSender(msg.User) })
 		}
 		p.add("表情回应", func() tea.Cmd { return m.emojiMenu(msg) })
 		p.add("短句回应", func() tea.Cmd { return m.shortReply(msg) })

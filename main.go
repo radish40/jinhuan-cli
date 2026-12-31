@@ -19,7 +19,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "0.20.2"
+const version = "0.20.3"
 const defaultSite = "https://52dmeme.com"
 
 type room struct {
@@ -520,6 +520,20 @@ func (m *model) Update(raw tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch v := raw.(type) {
+	case dmSearchTick:
+		return m, m.findDMContacts(v)
+	case dmSearchResult:
+		m.applyDMContacts(v)
+		return m, nil
+	case dmPaste:
+		if m.page != nil && m.page == v.page && m.page.search != nil && m.page.search.revision == v.revision {
+			if v.err != nil {
+				m.page.info = "无法读取剪贴板"
+				return m, nil
+			}
+			return m, m.contactKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(v.text), Paste: true})
+		}
+		return m, nil
 	case dmSync:
 		return m, m.applyDMSync(v)
 	case chatRead:

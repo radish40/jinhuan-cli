@@ -25,6 +25,9 @@ func (m *model) panelHeight(p *panel) int {
 			h = 7
 		}
 	}
+	if p.search != nil {
+		h = min(12, max(7, m.h/2))
+	}
 	if p.image != nil || p.previewKey != "" {
 		h = max(10, m.h*3/5)
 	}

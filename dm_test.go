@@ -17,10 +17,20 @@ import (
 func TestLocalDM(t *testing.T) {
 	a, b := localParticipant(t, "testuser"), localParticipant(t, "testpeer")
 	a.input.SetValue("群草稿")
+	peerMsg, e := b.s.post(8, "群聊入口测试", 0, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	clickMessage(t, a, "menu", peerMsg.ID)
+	choose(t, a, "私信 @fixture-703")
+	if a.dm == nil || a.dm.PeerID != 703 || a.page != nil || a.dm.ID != 0 || len(a.room().messages) > 0 {
+		t.Fatal("expected empty direct conversation", a.dm)
+	}
+	runCmd(t, a, a.switchRoom(8, false))
 	a.openSlash("/dm")
 	runCmd(t, a, a.slashKey(tea.KeyMsg{Type: tea.KeyEnter}))
 	choose(t, a, "新私信")
-	fieldClick(t, a, "fixture-703")
+	runCmd(t, a, a.key(letter("fixture-703")))
 	choose(t, a, "@fixture-703")
 	if a.dm == nil || a.input.Value() != "" {
 		t.Fatal(a.View())
@@ -49,7 +59,6 @@ func TestLocalDM(t *testing.T) {
 	rightMessage(t, b, b.room().messages[0].ID)
 	choose(t, b, "回复")
 	b.input.SetValue("私信配图")
-	var e error
 	b.room().file, e = preparePaste(dusk)
 	if e != nil {
 		t.Fatal(e)
@@ -112,6 +121,12 @@ func TestLocalDM(t *testing.T) {
 	}
 	a.mainMenu()
 	choose(t, a, "取消静音")
+	runCmd(t, a, a.switchRoom(8, false))
+	clickMessage(t, a, "menu", peerMsg.ID)
+	choose(t, a, "私信 @fixture-703")
+	if a.dm == nil || a.dm.ID == 0 || a.input.Value() != "私信草稿" || a.page != nil {
+		t.Fatal("existing thread not restored")
+	}
 	t.Log("DM search, notification, read, image, quote, edit, recall, mute and draft isolation passed")
 }
 func TestDMPreview(t *testing.T) {
@@ -237,5 +252,73 @@ func TestDMHistory(t *testing.T) {
 	runCmd(t, m, m.jump(20))
 	if r.selected != 20 {
 		t.Fatal("quoted message jump")
+	}
+}
+
+func TestDMSearchRevision(t *testing.T) {
+	m := newModel(context.Background(), defaultSite, "demo")
+	m.s = &session{account: "myself"}
+	m.w, m.h = 38, 10
+	m.input.SetValue("群聊草稿")
+	m.show("最近会话")
+	m.newDMSearch()
+	m.key(letter("小"))
+	p := m.page
+	old := dmSearchTick{p, p.search.revision, "小"}
+	m.key(letter("明"))
+	next := dmSearchTick{p, p.search.revision, "小明"}
+	if m.findDMContacts(old) != nil || m.pending {
+		t.Fatal("stale query or blocked keyboard")
+	}
+	m.Update(dmSearchResult{next, dmUsers{[]user{{ID: 3, Name: "小明", Username: "xiaoming"}, {ID: 4, Name: "小明", Username: "xiaoming2"}}}, nil})
+	m.Update(dmSearchResult{old, dmUsers{[]user{{ID: 7, Username: "wrong"}}}, nil})
+	frame := ansi.Strip(m.View())
+	if !strings.Contains(frame, "@xiaoming2") || strings.Contains(frame, "wrong") || strings.Contains(frame, "[确认]") || p.field.Value() != "小明" {
+		t.Fatal(frame)
+	}
+	m.key(tea.KeyMsg{Type: tea.KeyDown})
+	if p.pick != 1 {
+		t.Fatal("down")
+	}
+	m.key(tea.KeyMsg{Type: tea.KeyBackspace})
+	if len(p.rows) != 0 || p.field.Value() != "小" || m.key(tea.KeyMsg{Type: tea.KeyEnter}) != nil || m.dm != nil {
+		t.Fatal("stale selection")
+	}
+	m.key(tea.KeyMsg{Type: tea.KeyEsc})
+	m.Update(dmSearchResult{next, dmUsers{[]user{{ID: 3, Username: "late"}}}, nil})
+	if m.page.title != "最近会话" || m.input.Value() != "群聊草稿" {
+		t.Fatal("late results replaced panel")
+	}
+	m.newDMSearch()
+	m.key(letter("@小明"))
+	m.applyDMContacts(dmSearchResult{dmSearchTick{m.page, m.page.search.revision, "小明"}, dmUsers{[]user{{ID: 3, Username: "one"}, {ID: 4, Username: "two"}}}, nil})
+	m.key(tea.KeyMsg{Type: tea.KeyDown})
+	m.key(tea.KeyMsg{Type: tea.KeyTab})
+	if m.dm == nil || m.dm.PeerID != 4 || m.page != nil {
+		t.Fatal("wrong peer")
+	}
+}
+
+func TestDMExactSender(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/dm/users" || r.Method != "GET" {
+			t.Error("unexpected request", r.URL)
+		}
+		w.Write([]byte(`{"users":[{"id":12,"username":"ann12","name":"ann"},{"id":14,"username":"ann"}]}`))
+	}))
+	defer srv.Close()
+	m := newModel(context.Background(), srv.URL, "chat")
+	m.s = newNativeSession(m.ctx, srv.URL)
+	defer m.s.close()
+	m.g = 8
+	m.messageMenu(message{User: user{ID: 5, Username: "anon", Anon: &struct{}{}}}, 0)
+	for _, item := range m.page.rows {
+		if strings.HasPrefix(item.label, "私信 @") {
+			t.Fatal("anonymous sender offered")
+		}
+	}
+	runCmd(t, m, m.dmFromSender(user{Username: "ann"}))
+	if m.dm == nil || m.dm.PeerID != 14 {
+		t.Fatal("selected fuzzy result", m.dm)
 	}
 }

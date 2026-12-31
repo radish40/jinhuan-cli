@@ -18,6 +18,7 @@ type option struct {
 	run   func() tea.Cmd
 }
 type panel struct {
+	search     *dmPicker
 	shortcuts  map[string]func() tea.Cmd
 	previewKey string
 	pack       *packGrid
@@ -131,7 +132,7 @@ func (m *model) panelRows() []string {
 	w, h := m.w, m.panelHeight(p)
 	lines := []string{m.panelTitle(p, mint(" "+simple(p.title))), line(strings.Repeat("─", w-1))}
 	hint := " ↑↓ 选择   Enter 打开   Esc 返回"
-	if p.field != nil {
+	if p.field != nil && p.search == nil {
 		p.field.Width = w - 7
 		p.field.SetCursor(p.field.Position())
 		if p.field.multiline {
@@ -144,7 +145,11 @@ func (m *model) panelRows() []string {
 		n := h - 4
 		p.top = max(0, min(p.pick, max(p.top, p.pick-n+1)))
 		if len(p.rows) == 0 {
-			lines = append(lines, muted(" 暂无内容"))
+			if p.search != nil {
+				lines = append(lines, muted(" "+simple(p.info)))
+			} else {
+				lines = append(lines, muted(" 暂无内容"))
+			}
 		}
 		for i := p.top; i < len(p.rows) && i < p.top+n; i++ {
 			row := fit("  "+simple(p.rows[i].label), w-1)
@@ -179,6 +184,11 @@ func (m *model) panelRows() []string {
 		lines = append(lines, "")
 	}
 
+	if p.search != nil {
+		p.field.Width = w - 8
+		p.field.SetCursor(p.field.Position())
+		return append(lines, " "+mint("搜索 ")+p.field.View(), muted(" ↑↓ 选择  Enter 打开  Esc 返回"))
+	}
 	info := p.info
 	if m.pending {
 		info = "处理中…"
@@ -190,6 +200,9 @@ func (m *model) panelKey(k tea.KeyMsg) tea.Cmd {
 	key := k.String()
 	if key == "esc" {
 		return m.backPanel()
+	}
+	if p.search != nil {
+		return m.contactKey(k)
 	}
 	if run := p.shortcuts[key]; run != nil {
 		return run()
@@ -281,22 +294,22 @@ func (m *model) panelMouse(v tea.MouseMsg) tea.Cmd {
 			return p.alternate(i)
 		}
 	case tea.MouseButtonWheelDown:
-		if p.field == nil {
+		if p.field == nil || p.search != nil {
 			return m.panelKey(tea.KeyMsg{Type: tea.KeyDown})
 		}
 	case tea.MouseButtonWheelUp:
-		if p.field == nil {
+		if p.field == nil || p.search != nil {
 			return m.panelKey(tea.KeyMsg{Type: tea.KeyUp})
 		}
 	case tea.MouseButtonLeft:
-		if p.field != nil && v.Y == m.panelHeight(p)-1 && v.X >= 1 && v.X < 7 {
+		if p.search == nil && p.field != nil && v.Y == m.panelHeight(p)-1 && v.X >= 1 && v.X < 7 {
 			return m.panelKey(tea.KeyMsg{Type: tea.KeyEnter})
 		}
 		if v.Y == 0 && v.X >= m.w-8 && v.X < m.w-2 {
 			return m.backPanel()
 		}
 		i := v.Y - 2 + p.top
-		if p.field == nil && v.Y >= 2 && i >= 0 && i < len(p.rows) && v.Y < m.panelHeight(p)-2 && v.X < 2+ansi.StringWidth(simple(p.rows[i].label)) {
+		if (p.field == nil || p.search != nil) && v.Y >= 2 && i >= 0 && i < len(p.rows) && v.Y < m.panelHeight(p)-2 && (p.search != nil || v.X < 2+ansi.StringWidth(simple(p.rows[i].label))) {
 			p.pick = i
 			return m.panelKey(tea.KeyMsg{Type: tea.KeyEnter})
 		}
